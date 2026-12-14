@@ -35,11 +35,6 @@ func New(cfg config.Config, st *store.Store, au *auth.Service) *Server {
 	return &Server{Cfg: cfg, Store: st, Auth: au}
 }
 
-func (s *Server) Run() error {
-	go s.autoPurge()
-	return http.ListenAndServe(s.Cfg.Listen, s.routes())
-}
-
 func (s *Server) autoPurge() {
 	t := time.NewTicker(6 * time.Hour)
 	for range t.C {
@@ -230,6 +225,7 @@ func (s *Server) serveUploads(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	w.Header().Set("Cache-Control", "public, max-age=604800")
 	http.ServeFile(w, r, filepath.Join(s.Cfg.Upload, clean))
 }
 
@@ -246,6 +242,12 @@ func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
 			if t := mime.TypeByExtension(filepath.Ext(full)); t != "" {
 				w.Header().Set("Content-Type", t)
 			}
+			// vite 产物文件名带 hash，可以长缓存；其他静态文件退回常规缓存
+			if strings.HasPrefix(rel, "assets"+string(filepath.Separator)) || strings.HasPrefix(rel, "assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "public, max-age=3600")
+			}
 			http.ServeFile(w, r, full)
 			return
 		}
@@ -256,6 +258,8 @@ func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// index.html 不缓存，否则发版后用户还拿着旧引用去拉已删的 assets
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, index)
 }
 

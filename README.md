@@ -46,8 +46,35 @@ cp ofm.conf.example ofm.conf   # 按需改
 | `session_key` | 会话签名密钥文件，不存在时自动生成 32 字节 |
 | `dev_group` / `editor_group` | 开发者组 / 编辑组的组 ID，不写死在代码里 |
 | `max_upload_mb` | 单文件上限，默认 32 |
+| `domain` | 站点域名。配了以后绝对链接自动用它，TLS 开着时非规范域名 301 过来 |
+| `tls` | `off` / `file` / `auto`，默认 `off` |
+| `listen_tls` | HTTPS 监听地址，默认 `0.0.0.0:443` |
+| `tls_cert` / `tls_key` | `file` 模式的证书与私钥路径 |
+| `tls_email` | `auto` 模式的联系邮箱 |
 
 同名环境变量 `OFM_*` 可覆盖配置。
+
+## 域名与 HTTPS（不需要 nginx）
+
+三种模式，都是进程自己干完，不需要前面挂反向代理：
+
+| `tls` | 谁监听 | 证书 | 说明 |
+|---|---|---|---|
+| `off` | `listen` | 无 | 明文，默认。适合内网或还没域名的时候 |
+| `file` | `listen_tls` 出 HTTPS，`listen` 只做 301 | 自己放 `tls_cert` / `tls_key` | 有证书文件就用这个 |
+| `auto` | 同上 | 进程内找 Let's Encrypt 签，落盘 `data/certs` | 需要 `domain` 解析到这台机器、80 端口可达 |
+
+`auto` 模式下 80 端口同时干两件事：应答 ACME 的 http-01 校验，以及把普通访问 301 到 https。`/api/health` 是例外，明文直通，免得监控跟探活被跳转带走。
+
+`domain` 配了且 TLS 开着时，用 IP 或其他域名访问会被 301 到规范域名——这样搜索引擎不会把同一个站收两遍。
+
+nginx 常干的另外三件事也一并接管了：
+
+- **gzip**：只压文本类（html/css/js/json/xml/svg/rss），`HEAD` 与带 `Range` 的请求不压，`Vary: Accept-Encoding` 会带上
+- **静态缓存**：`/assets/*` 带 hash，`max-age=31536000, immutable`；`index.html` 是 `no-cache`，发版后不会拿着旧引用去拉已删的 chunk
+- **HTTP/2**：TLS 一开就是 h2，不用配
+
+实测（自签证书，`tls=file`）：明文 301 到 https、`/api/health` 明文放行、非规范 Host 301、首页 gzip、Range 请求回 206 且不压、`index-DCt190X1.js` 长缓存、HTTP/2 生效。
 
 ## 权限（按用户组，不按 uid）
 

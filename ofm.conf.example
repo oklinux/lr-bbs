@@ -1,6 +1,6 @@
 # 站名与监听
 site_name = 示例社区
-listen = 0.0.0.0:8087
+listen = 0.0.0.0:80
 
 # 数据与前端产物
 db = data/ofm.db
@@ -14,5 +14,22 @@ editor_group = 2
 # 单文件上限（MB）
 max_upload_mb = 32
 
-# RSS 用的外部地址，留空按请求 Host 推
-# base_url = https://example.com
+# ---- 域名与 HTTPS ----
+# 站点域名。配了以后绝对链接（RSS、分享）自动用它，TLS 开着时非规范域名会 301 过来
+# domain = bbs.example.com
+
+# HTTPS 三种模式：
+#   off  —— 明文，直接监听 listen（默认）
+#   file —— 自备证书，listen_tls 上 HTTPS，listen 只做跳转
+#   auto —— 进程内找 Let's Encrypt 签证书，落盘 data/certs，listen 上顺便应答 ACME 校验
+# 三种都不需要 nginx：静态文件、gzip、缓存头、跳转都在进程里
+# tls = auto
+# listen_tls = 0.0.0.0:443
+
+# file 模式要证书路径；auto 模式填个邮箱方便到期提醒
+# tls_cert = /etc/ssl/example/fullchain.pem
+# tls_key = /etc/ssl/example/privkey.pem
+# tls_email = admin@example.com
+
+# 绝对链接基址，留空则按 domain + tls 自动拼
+# base_url = https://bbs.example.com
