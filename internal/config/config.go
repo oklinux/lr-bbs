@@ -26,7 +26,7 @@ func Default() Config {
 		DB:          "data/ofm.db",
 		Static:      "web/dist",
 		Upload:      "data/uploads",
-		SiteName:    "凤芯社区",
+		SiteName:    "Linux人社区",
 		BaseURL:     "",
 		SessionKey:  "data/session.key",
 		DevGroup:    1,

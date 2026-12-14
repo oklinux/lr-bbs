@@ -1,4 +1,4 @@
-# ofm —— 论坛 / 博客 / Wiki 三合一
+# Linux人社区（ofm）—— 论坛 / 博客 / Wiki 三合一
 
 一个 Go 单二进制服务（HTTP + JSON API）、一个 Vue 3 单页前端、一个 SQLite 数据文件。
 三种内容共用一套模型与权限：`Content`（forum/blog/wiki 用 `type` 区分）、`Reply`（只有论坛楼层用）、`Revision`（只有 Wiki 版本用）。

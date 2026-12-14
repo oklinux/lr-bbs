@@ -34,7 +34,7 @@ const tabs = [
   <div class="app">
     <header class="top">
       <div class="top-inner">
-        <router-link to="/" class="brand">凤芯<span>社区</span></router-link>
+        <router-link to="/" class="brand">Linux人<span>社区</span></router-link>
         <div class="top-links">
           <input
             v-model="q"
