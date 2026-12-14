@@ -52,6 +52,7 @@ async function doUpload() {
         <router-link to="/new/forum" class="btn">发主题</router-link>
         <router-link v-if="ui.group && ui.group.blog_writable" to="/new/blog" class="btn">写文章</router-link>
         <router-link v-if="ui.group && ui.group.wiki_writable" to="/new/wiki" class="btn">建页面</router-link>
+        <router-link v-if="ui.group && ui.group.is_staff" to="/admin" class="btn primary">后台</router-link>
         <button class="btn danger" @click="logout">退出</button>
       </div>
     </div>

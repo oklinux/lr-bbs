@@ -44,7 +44,21 @@ export const api = {
     fd.append('file', file)
     return req('/api/upload', { method: 'POST', body: fd })
   },
-  feedUrl: '/api/feed'
+  feedUrl: '/api/feed',
+
+  // 后台。服务端按 groups.is_staff 拦，前端只是不显示入口
+  adminOverview: () => req('/api/admin/overview'),
+  adminContent: (p) => req('/api/admin/content?' + new URLSearchParams(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== '' && v != null))).toString()),
+  adminSetStatus: (id, status) => req('/api/admin/content/' + id + '/status', { method: 'POST', body: { status } }),
+  adminPin: (id, is_pinned) => req('/api/admin/content/' + id + '/pin', { method: 'POST', body: { is_pinned } }),
+  adminPurge: (id) => req('/api/admin/content/' + id, { method: 'DELETE' }),
+  adminUsers: (p) => req('/api/admin/users?' + new URLSearchParams(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== '' && v != null))).toString()),
+  adminUpdateUser: (id, body) => req('/api/admin/users/' + id, { method: 'POST', body }),
+  adminCategories: () => req('/api/admin/categories'),
+  adminCreateCategory: (body) => req('/api/admin/categories', { method: 'POST', body }),
+  adminUpdateCategory: (id, body) => req('/api/admin/categories/' + id, { method: 'PUT', body }),
+  adminDeleteCategory: (id) => req('/api/admin/categories/' + id, { method: 'DELETE' }),
+  adminGroups: () => req('/api/admin/groups')
 }
 
 export function plain(text, n = 90) {

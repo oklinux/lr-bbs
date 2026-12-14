@@ -77,8 +77,29 @@ cp ofm.conf.example ofm.conf   # 按需改
 | GET | `/api/stats` | 各类计数 |
 | GET | `/api/feed` | RSS |
 | POST | `/api/upload` | 附件上传，返回 `/uploads/<name>` |
+| GET | `/api/admin/overview` | 后台概览：各类计数、待审数 |
+| GET | `/api/admin/content` | 内容列表（含草稿/待审/已删），`?type=&status=&q=&page=` |
+| POST | `/api/admin/content/{id}/status` | 改状态：`published` / `pending` / `draft` / `deleted` |
+| POST | `/api/admin/content/{id}/pin` | 置顶 / 取消置顶 |
+| DELETE | `/api/admin/content/{id}` | 彻底删除（连同回复与版本） |
+| GET | `/api/admin/users` | 用户列表，`?q=` |
+| POST | `/api/admin/users/{id}` | 改组 `{group_id}` / 封停 `{status}` |
+| GET / POST | `/api/admin/categories` | 分类列表 / 新建 |
+| PUT / DELETE | `/api/admin/categories/{id}` | 改名改父级 / 删除（有内容或子分类时拒绝） |
+| GET | `/api/admin/groups` | 全部用户组与权限位 |
 
 写请求要带 `X-CSRF` 头（登录接口返回的 `csrf`），会话是 HttpOnly cookie + SameSite=Lax。
+
+## 后台
+
+入口在「我的」页，只有 `groups.is_staff=1` 的组看得到，页面是 `/admin`。四个 tab：
+
+- **概览**：各类型发布/待审/草稿计数、用户数、回复数
+- **内容**：按类型与状态筛选，逐条通过 / 转待审 / 下架 / 置顶 / 彻底删除
+- **用户**：改组、封停（封停会立刻删掉该用户的登录会话，下次登录也进不来）
+- **版块**：新建、改名、删除分类；分类下还有内容或子分类时拒绝删除，避免帖子变成孤儿
+
+服务端每个 `/api/admin/*` 都走 `requireStaff`，判定是 `groups.is_staff`，不写死 uid。两条保护写死在接口里：不能封停自己（否则当场把自己锁在外面），不能把自己降出管理员组。
 
 ## 正文格式
 

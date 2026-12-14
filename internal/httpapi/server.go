@@ -79,6 +79,20 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/feed", s.handleFeed)
 	mux.HandleFunc("POST /api/upload", s.handleUpload)
 
+	// 后台：全部走 requireStaff，判定是 groups.is_staff，不写死 uid
+	mux.HandleFunc("GET /api/admin/overview", s.handleAdminOverview)
+	mux.HandleFunc("GET /api/admin/content", s.handleAdminContentList)
+	mux.HandleFunc("POST /api/admin/content/{id}/status", s.handleAdminContentStatus)
+	mux.HandleFunc("POST /api/admin/content/{id}/pin", s.handleAdminContentPin)
+	mux.HandleFunc("DELETE /api/admin/content/{id}", s.handleAdminContentPurge)
+	mux.HandleFunc("GET /api/admin/users", s.handleAdminUsers)
+	mux.HandleFunc("POST /api/admin/users/{id}", s.handleAdminUserUpdate)
+	mux.HandleFunc("GET /api/admin/categories", s.handleAdminCategories)
+	mux.HandleFunc("POST /api/admin/categories", s.handleAdminCategoryCreate)
+	mux.HandleFunc("PUT /api/admin/categories/{id}", s.handleAdminCategoryUpdate)
+	mux.HandleFunc("DELETE /api/admin/categories/{id}", s.handleAdminCategoryDelete)
+	mux.HandleFunc("GET /api/admin/groups", s.handleAdminGroups)
+
 	mux.HandleFunc("/uploads/", s.serveUploads)
 	mux.HandleFunc("/", s.serveSPA)
 

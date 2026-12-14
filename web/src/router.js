@@ -7,6 +7,7 @@ import Blog from './views/Blog.vue'
 import Post from './views/Post.vue'
 import Wiki from './views/Wiki.vue'
 import History from './views/WikiHistory.vue'
+import Admin from './views/Admin.vue'
 import Edit from './views/Edit.vue'
 import Search from './views/Search.vue'
 import Login from './views/Login.vue'
@@ -26,7 +27,8 @@ const routes = [
   { path: '/edit/:type/:id', component: Edit },
   { path: '/search', component: Search },
   { path: '/login', component: Login },
-  { path: '/me', component: Me }
+  { path: '/me', component: Me },
+  { path: '/admin', component: Admin }
 ]
 
 export default createRouter({ history: createWebHistory(), routes, scrollBehavior: () => ({ top: 0 }) })
