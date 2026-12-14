@@ -94,8 +94,14 @@ cp ofm.conf.example ofm.conf   # 按需改
 
 导入器不直连 MySQL：在源库侧把数据导成 JSONL（每行一个对象），`ofm import` 只做字段映射与分批提交（每 500 行一个事务）。
 
-Discuz 侧 `kind`：`user` / `forum` / `topic` / `article`；MediaWiki 侧：`page` / `revision`。
-重复导入是幂等的（内容按 `type + slug + title` 判重，wiki 历史版本按源站 rev_id 记在 `comment` 里判重），可以反复跑。
+Discuz 侧 `kind`：`user` / `forum` / `topic` / `reply` / `article`；MediaWiki 侧：`page` / `revision`。
+重复导入是幂等的（内容按 `type + slug + title` 判重，回复按主题 + 作者 + 时间判重，wiki 历史版本按源站 rev_id 记在 `comment` 里判重），可以反复跑。
+
+几处约定：
+
+- `forum` 带 `parent_name` 而不是源站 `parentid`。两边 id 体系不同，直接搬会把子版块挂到错的父级上；导出侧保证父版块先于子版块输出。
+- `reply` 带 `topic_title` 用来找回所属主题，导入后统一回算 `content.reply_count` 与 `last_reply_at`。
+- 主题与回复都会过滤 `displayorder < 0`（被删）和 `invisible < 0`（审核中/被删），导出脚本里 `DZ_INCLUDE_DELETED=1` 可以放开。
 
 `tools/` 下有两个导出脚本，只用源站上已有的 `mysql` 命令行客户端，不装 Python 驱动；密码走 `~/.my.cnf` 或 `MYSQL_PWD`，不进命令行。两者都只读，不对源库做任何写操作。
 

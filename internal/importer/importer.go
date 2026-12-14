@@ -77,7 +77,20 @@ func Run(st *store.Store, kind, path string) (Result, error) {
 	if err := tx.Commit(); err != nil {
 		return res, err
 	}
+	// 回复是一条条插的，content 上的 reply_count / last_reply_at 得统一回算一次，
+	// 否则列表页会一直显示 0 回复。
+	if err := refreshReplyCounts(st.DB); err != nil {
+		return res, err
+	}
 	return res, nil
+}
+
+func refreshReplyCounts(db *sql.DB) error {
+	_, err := db.Exec(`UPDATE content SET
+		reply_count = (SELECT count(*) FROM reply r WHERE r.content_id = content.id AND r.invisible = 0),
+		last_reply_at = COALESCE((SELECT max(r.created_at) FROM reply r WHERE r.content_id = content.id), created_at)
+		WHERE type = 'forum'`)
+	return err
 }
 
 func str(rec map[string]any, k string) string {
@@ -185,6 +198,45 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 			var catID int64
 			tx.QueryRow(`SELECT id FROM categories WHERE type='forum' AND name=? LIMIT 1`, str(rec, "forum")).Scan(&catID)
 			return insertContent(tx, "forum", str(rec, "title"), body, author, catID, num(rec, "dateline"), "", res)
+		case "reply":
+			// 回复按主题标题找回 content。源站 post 只带 tid，目标库没有存源 tid，
+			// 所以导出侧把主题标题一并带上。
+			title := strings.TrimSpace(str(rec, "topic_title"))
+			if title == "" {
+				return fmt.Errorf("reply without topic title")
+			}
+			var cid int64
+			tx.QueryRow(`SELECT id FROM content WHERE type='forum' AND title=? ORDER BY id LIMIT 1`, title).Scan(&cid)
+			if cid == 0 {
+				return fmt.Errorf("reply without topic: %s", title)
+			}
+			author, err := userFor(tx, authorID(tx, str(rec, "author")))
+			if err != nil {
+				return err
+			}
+			ts := num(rec, "dateline")
+			if ts == 0 {
+				ts = time.Now().Unix()
+			}
+			// reply 表没有源 id 列，用（主题 + 作者 + 时间）当幂等键
+			var dup int
+			if err := tx.QueryRow(`SELECT count(*) FROM reply WHERE content_id=? AND author_id=? AND created_at=?`, cid, author, ts).Scan(&dup); err != nil {
+				return err
+			}
+			if dup > 0 {
+				return nil
+			}
+			var pos int64
+			if err := tx.QueryRow(`SELECT COALESCE(MAX(position),0)+1 FROM reply WHERE content_id=?`, cid).Scan(&pos); err != nil {
+				return err
+			}
+			body := str(rec, "body")
+			if _, err := tx.Exec(`INSERT INTO reply(content_id,position,is_first,body,body_html,author_id,invisible,created_at) VALUES(?,?,0,?,?,?,0,?)`,
+				cid, pos, body, render.ToHTML(body, "bbcode", "forum"), author, ts); err != nil {
+				return err
+			}
+			res.Replies++
+			return nil
 		}
 	}
 	if kind == "mediawiki" {

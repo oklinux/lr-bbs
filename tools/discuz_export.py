@@ -211,7 +211,7 @@ def export_forums(fh):
 
 
 def export_topics(fh):
-    where = "" if INCLUDE_DELETED else "AND t.displayorder >= 0 "
+    where = "" if INCLUDE_DELETED else "AND t.displayorder >= 0 AND p.invisible >= 0 "
     last = 0
     prev = -1
     while True:
@@ -246,6 +246,47 @@ def export_topics(fh):
     print("  主题 %d" % stats.get("topic", 0), file=sys.stderr)
 
 
+def export_replies(fh):
+    """主题下的回复楼层（first=0）。
+
+    老论坛的价值大半在回复里，只导首帖等于把讨论丢光。
+    逐行带主题标题，导入侧按标题找回 content id。
+    """
+    where = "" if INCLUDE_DELETED else "AND t.displayorder >= 0 AND p.invisible >= 0 "
+    last = 0
+    prev = -1
+    while True:
+        rows = query(
+            "SELECT p.pid, t.subject, f.name, p.author, p.dateline, p.message "
+            "FROM %sforum_post p "
+            "JOIN %sforum_thread t ON t.tid = p.tid "
+            "LEFT JOIN %sforum_forum f ON f.fid = t.fid "
+            "WHERE p.first = 0 AND p.pid > %d %sORDER BY p.pid LIMIT %d"
+            % (PREFIX, PREFIX, PREFIX, last, where, BATCH))
+        if not rows:
+            break
+        page_max = last
+        for pid, subject, fname, author, dl, msg in rows:
+            last = max(last, to_int(pid))
+            page_max = last
+            title = clean_title(subject)
+            if not title:
+                bump("回复所属主题标题为空跳过")
+                continue
+            emit(fh, {"kind": "reply", "id": to_int(pid),
+                      "topic_title": title, "forum": clean_title(fname),
+                      "author": (author or "").strip(), "dateline": to_int(dl),
+                      "body": clean_body(msg)})
+            bump("reply")
+        if len(rows) < BATCH:
+            break
+        if page_max == prev:
+            print("  警告：pid 游标没有推进，停止分页（检查源库）", file=sys.stderr)
+            break
+        prev = page_max
+    print("  回复 %d" % stats.get("reply", 0), file=sys.stderr)
+
+
 def export_articles(fh):
     last = 0
     while True:
@@ -275,16 +316,18 @@ def export_articles(fh):
 def main():
     print("导出 %s@%s:%s/%s 前缀 %s → %s" % (USER, HOST, PORT, DB, PREFIX, OUT), file=sys.stderr)
     with open(OUT, "w", encoding="utf-8") as fh:
-        # 顺序有意义：forum 必须早于 topic（导入时按版块名找分类），user 必须早于内容（按作者名找 uid）
+        # 顺序有意义：forum 必须早于 topic（导入时按版块名找分类），
+        # user 必须早于内容（按作者名找 uid），reply 必须早于 topic 之后（按主题标题找回 content）
         export_users(fh)
         export_forums(fh)
         export_topics(fh)
+        export_replies(fh)
         export_articles(fh)
 
-    total = sum(v for k, v in stats.items() if k in ("user", "forum", "topic", "article"))
+    total = sum(v for k, v in stats.items() if k in ("user", "forum", "topic", "reply", "article"))
     print("完成：%d 条记录写入 %s" % (total, OUT), file=sys.stderr)
     for k, v in sorted(stats.items()):
-        if k not in ("user", "forum", "topic", "article"):
+        if k not in ("user", "forum", "topic", "reply", "article"):
             print("  注意：%s %d" % (k, v), file=sys.stderr)
     print("下一步：ofm import discuz %s" % OUT, file=sys.stderr)
 
