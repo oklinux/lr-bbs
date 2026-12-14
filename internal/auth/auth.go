@@ -103,16 +103,17 @@ func (s *Service) CreateUser(username, email, password string, groupID int64) (*
 func (s *Service) UserByID(id int64) (*model.User, error) {
 	var u model.User
 	var g model.Group
-	var wiki, blog, staff int
-	err := s.DB.QueryRow(`SELECT u.id,u.username,u.email,u.group_id,COALESCE(u.avatar,''),u.status,u.created_at,
+	var wiki, blog, staff, verified int
+	err := s.DB.QueryRow(`SELECT u.id,u.username,u.email,u.group_id,COALESCE(u.avatar,''),u.status,u.created_at,u.email_verified,
 		g.id,g.name,g.title,g.wiki_writable,g.blog_writable,g.is_staff
 		FROM users u JOIN groups g ON g.id=u.group_id WHERE u.id=?`, id).
-		Scan(&u.ID, &u.Username, &u.Email, &u.GroupID, &u.Avatar, &u.Status, &u.CreatedAt,
+		Scan(&u.ID, &u.Username, &u.Email, &u.GroupID, &u.Avatar, &u.Status, &u.CreatedAt, &verified,
 			&g.ID, &g.Name, &g.Title, &wiki, &blog, &staff)
 	if err != nil {
 		return nil, err
 	}
 	u.GroupName = g.Title
+	u.EmailVerified = verified == 1
 	return &u, nil
 }
 

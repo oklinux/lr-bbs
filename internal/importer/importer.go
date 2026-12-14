@@ -147,7 +147,8 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 				return nil
 			}
 			hash, salt := auth.HashPassword(randPw())
-			_, err := tx.Exec(`INSERT INTO users(username,email,pass_hash,salt,group_id,status,created_at,last_seen_at) VALUES(?,?,?,?,3,'active',?,0)`,
+			// 源站的老账号邮箱当已通过验证，导入的人不该被挡在激活门外
+			_, err := tx.Exec(`INSERT INTO users(username,email,pass_hash,salt,group_id,status,created_at,last_seen_at,email_verified) VALUES(?,?,?,?,3,'active',?,0,1)`,
 				name, str(rec, "email"), hash, salt, num(rec, "regdate"))
 			if err == nil {
 				res.Users++

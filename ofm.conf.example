@@ -33,3 +33,24 @@ max_upload_mb = 32
 
 # 绝对链接基址，留空则按 domain + tls 自动拼
 # base_url = https://bbs.example.com
+
+# ---- 邮件（账号激活、密码重置）----
+# 发信能力做在进程里，不需要装 sendmail/msmtp。
+# 注意这不是收信服务器，只发不收。
+#   off    —— 不发信，注册直接可用（默认）
+#   relay  —— 走你已有的 SMTP 账号代发，最省事，推荐
+#   direct —— 拿收件人域名的 MX 直投，云主机 25 端口一般被封，仅自建机房可用
+# mail_mode = relay
+# mail_host = smtp.example.com
+# mail_port = 587
+# mail_user = robot@example.com
+# mail_pass = 口令
+# 发件地址和显示名；From 要和 SMTP 账号对得上，否则容易被判垃圾
+# mail_from = robot@example.com
+# mail_from_name = 示例社区
+# 连接方式：465 用 ssl，587 用 starttls，25 用 plain
+# mail_security = starttls
+
+# 注册后要求点邮件里的链接才能登录。开了这个就必须先把 mail_* 配通，
+# 否则新注册的人进不来（已有账号和导入账号自动算已验证，不受影响）
+# require_activation = 1

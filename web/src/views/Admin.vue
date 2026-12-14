@@ -26,6 +26,8 @@ const domPrimary = ref('')
 const domTLS = ref('off')
 const nHost = ref('')
 const nNote = ref('')
+const mailInfo = ref(null)
+const testTo = ref('')
 const nType = ref('forum')
 const nName = ref('')
 const nParent = ref(0)
@@ -59,6 +61,22 @@ async function loadUsers() {
 
 async function loadCats() {
   try { const d = await api.adminCategories(); cats.value = d.items || [] } catch (e) { bad(e) }
+}
+
+async function loadMail() {
+  try { mailInfo.value = await api.adminMail() } catch (e) { bad(e) }
+}
+
+async function sendTest() {
+  if (!testTo.value.trim()) return
+  try {
+    const d = await api.adminMailTest(testTo.value.trim())
+    say(d.msg || '已发出'); await loadMail()
+  } catch (e) { bad(e) }
+}
+
+async function verifyEmail(u) {
+  try { await api.adminVerifyEmail(u.id); say(u.username + ' 已标记为已验证'); await loadUsers() } catch (e) { bad(e) }
 }
 
 async function loadDomains() {
@@ -133,7 +151,7 @@ function goPage(n) { if (n < 1 || (n - 1) * 30 >= total.value) return; page.valu
 onMounted(async () => {
   if (!ui.user) await refreshMe()
   if (!isStaff.value) return
-  await loadGroups(); await loadDomains(); await loadOverview(); await loadContent()
+  await loadGroups(); await loadDomains(); await loadMail(); await loadOverview(); await loadContent()
 })
 
 function switchTab(t) {
@@ -142,6 +160,7 @@ function switchTab(t) {
   if (t === 'users') { loadGroups(); loadUsers() }
   if (t === 'cats') loadCats()
   if (t === 'domains') loadDomains()
+  if (t === 'mail') loadMail()
   if (t === 'overview') loadOverview()
 }
 </script>
@@ -158,6 +177,7 @@ function switchTab(t) {
       <button :class="['chip', tab === 'users' ? 'primary' : '']" @click="switchTab('users')">用户</button>
       <button :class="['chip', tab === 'cats' ? 'primary' : '']" @click="switchTab('cats')">版块</button>
       <button :class="['chip', tab === 'domains' ? 'primary' : '']" @click="switchTab('domains')">域名</button>
+      <button :class="['chip', tab === 'mail' ? 'primary' : '']" @click="switchTab('mail')">邮件</button>
     </div>
 
     <div v-if="msg" class="toast ok">{{ msg }}</div>
@@ -278,10 +298,59 @@ function switchTab(t) {
                 <button class="btn" :class="u.status === 'banned' ? '' : 'danger'" @click="toggleBan(u)">
                   {{ u.status === 'banned' ? '解封' : '封停' }}
                 </button>
+                <button class="btn" v-if="!u.email_verified && u.email" @click="verifyEmail(u)">标记已验证</button>
               </div>
             </div>
           </div>
           <div class="empty" v-if="!users.length">没有用户</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 邮件 -->
+    <div v-if="tab === 'mail' && mailInfo">
+      <div class="card" style="padding: 16px">
+        <div class="toolbar" style="margin: 0 0 10px">
+          <span class="badge" :class="mailInfo.enabled ? 'ok' : 'warn'">
+            {{ mailInfo.enabled ? '发信已启用' : '发信未启用' }}
+          </span>
+          <span class="badge">{{ mailInfo.mode }}</span>
+          <span class="badge" v-if="mailInfo.require_activation">注册需激活</span>
+          <span class="badge warn" v-if="mailInfo.unverified">待验证 {{ mailInfo.unverified }} 人</span>
+        </div>
+        <div class="row-sub" style="margin-bottom: 10px">
+          <span>{{ mailInfo.host || '未配置服务器' }}<template v-if="mailInfo.port">:{{ mailInfo.port }}</template></span>
+          <span>{{ mailInfo.security }}</span>
+          <span>{{ mailInfo.from || '未配置发件人' }}</span>
+          <span v-if="mailInfo.has_pass">已设口令</span>
+        </div>
+        <div class="toolbar" style="margin: 0">
+          <input class="input" v-model="testTo" placeholder="收件地址，测一下通不通" @keyup.enter="sendTest" />
+          <button class="btn primary" @click="sendTest">发测试信</button>
+        </div>
+        <p class="row-sub" style="margin: 10px 0 0">
+          配置写在 ofm.conf 的 mail_* 与 require_activation，改完重启生效；这里只做体检和试发。
+        </p>
+      </div>
+
+      <div class="card" style="margin-top: 12px">
+        <div class="section-head">最近 50 封</div>
+        <div class="list">
+          <div class="row" v-for="l in mailInfo.logs" :key="l.id">
+            <div class="row-main">
+              <div class="row-title">
+                <span class="badge" :class="l.ok ? 'ok' : 'warn'">{{ l.ok ? '成功' : '失败' }}</span>
+                {{ l.to }}
+              </div>
+              <div class="row-sub">
+                <span>{{ l.subject }}</span>
+                <span>{{ l.kind }}</span>
+                <span>{{ new Date(l.created_at * 1000).toLocaleString() }}</span>
+              </div>
+              <div class="row-sub" v-if="!l.ok && l.err"><span class="err">{{ l.err }}</span></div>
+            </div>
+          </div>
+          <div class="empty" v-if="!mailInfo.logs.length">还没有发过信</div>
         </div>
       </div>
     </div>

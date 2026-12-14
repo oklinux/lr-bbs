@@ -137,6 +137,10 @@ func bootstrapAccounts(st *store.Store, au *auth.Service) error {
 	if _, err := au.CreateUser("member", "member@example.com", "member123", 3); err != nil {
 		return err
 	}
+	// 三个种子账号不是注册来的，直接算已验证；否则 require_activation=1 时连演示登录都进不去
+	if _, err := st.DB.Exec(`UPDATE users SET email_verified=1 WHERE username IN ('admin','editor','member')`); err != nil {
+		return err
+	}
 	return nil
 }
 

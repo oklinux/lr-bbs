@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -28,6 +29,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Auth.Authenticate(strings.TrimSpace(req.Username), req.Password)
 	if err != nil {
 		s.fail(w, http.StatusUnauthorized, "用户名或密码错误")
+		return
+	}
+	if s.Cfg.RequireAct == 1 && !u.EmailVerified {
+		s.fail(w, http.StatusForbidden, "邮箱还没验证，去邮件里点一下激活链接")
 		return
 	}
 	sid, csrf, err := s.Auth.NewSession(u.ID, clientIP(r), r.UserAgent())
@@ -68,6 +73,15 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Auth.CreateUser(req.Username, req.Email, req.Password, 3) // 默认 member 组
 	if err != nil {
 		s.fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// require_activation=1：注册完先不发会话，等点了邮件里的链接再说
+	if s.Cfg.RequireAct == 1 {
+		if serr := s.sendActivation(r, u.ID, u.Username, u.Email); serr != nil {
+			log.Printf("激活信没发出去（%s）：%v", u.Email, serr)
+		}
+		s.ok(w, map[string]any{"need_activate": true, "email": u.Email,
+			"msg": "注册成功，激活链接已发到邮箱，点开之后再登录"})
 		return
 	}
 	sid, csrf, err := s.Auth.NewSession(u.ID, clientIP(r), r.UserAgent())

@@ -8,6 +8,8 @@ import Post from './views/Post.vue'
 import Wiki from './views/Wiki.vue'
 import History from './views/WikiHistory.vue'
 import Admin from './views/Admin.vue'
+import Activate from './views/Activate.vue'
+import Forgot from './views/Forgot.vue'
 import Edit from './views/Edit.vue'
 import Search from './views/Search.vue'
 import Login from './views/Login.vue'
@@ -27,6 +29,9 @@ const routes = [
   { path: '/edit/:type/:id', component: Edit },
   { path: '/search', component: Search },
   { path: '/login', component: Login },
+  { path: '/activate', component: Activate },
+  { path: '/forgot', component: Forgot },
+  { path: '/reset', component: Forgot },
   { path: '/me', component: Me },
   { path: '/admin', component: Admin }
 ]

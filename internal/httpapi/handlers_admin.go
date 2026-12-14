@@ -249,7 +249,7 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	var total int64
 	s.Store.DB.QueryRow(`SELECT count(*) FROM users u WHERE `+where, args...).Scan(&total)
-	rows, err := s.Store.DB.Query(`SELECT u.id,u.username,u.email,u.group_id,COALESCE(g.title,''),u.status,u.created_at,COALESCE(u.avatar,'')
+	rows, err := s.Store.DB.Query(`SELECT u.id,u.username,u.email,u.group_id,COALESCE(g.title,''),u.status,u.created_at,COALESCE(u.avatar,''),u.email_verified
 		FROM users u LEFT JOIN groups g ON g.id=u.group_id WHERE `+where+`
 		ORDER BY u.id LIMIT ? OFFSET ?`, append(args, size, (page-1)*size)...)
 	if err != nil {
@@ -259,11 +259,12 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var id, gid, created int64
+		var id, gid, created, verified int64
 		var name, email, gtitle, status, avatar string
-		if rows.Scan(&id, &name, &email, &gid, &gtitle, &status, &created, &avatar) == nil {
+		if rows.Scan(&id, &name, &email, &gid, &gtitle, &status, &created, &avatar, &verified) == nil {
 			items = append(items, map[string]any{"id": id, "username": name, "email": email,
-				"group_id": gid, "group_title": gtitle, "status": status, "created_at": created, "avatar": avatar})
+				"group_id": gid, "group_title": gtitle, "status": status, "created_at": created,
+				"avatar": avatar, "email_verified": verified == 1})
 		}
 	}
 	s.ok(w, map[string]any{"items": items, "total": total, "page": page, "size": size})
@@ -645,4 +646,87 @@ func (s *Server) handleAdminDomainDelete(w http.ResponseWriter, r *http.Request)
 	}
 	s.loadHosts()
 	s.ok(w, map[string]any{"ok": true, "deleted": host})
+}
+
+// ---- 邮件 ----
+
+func (s *Server) handleAdminMail(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	rows, err := s.Store.DB.Query(`SELECT id,to_addr,subject,kind,ok,err,created_at FROM mail_log ORDER BY id DESC LIMIT 50`)
+	if err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	logs := []map[string]any{}
+	for rows.Next() {
+		var id, ok, created int64
+		var to, subject, kind, msg string
+		if rows.Scan(&id, &to, &subject, &kind, &ok, &msg, &created) == nil {
+			logs = append(logs, map[string]any{"id": id, "to": to, "subject": subject, "kind": kind,
+				"ok": ok == 1, "err": msg, "created_at": created})
+		}
+	}
+	var unverified int64
+	s.Store.DB.QueryRow(`SELECT count(*) FROM users WHERE email_verified=0 AND email<>''`).Scan(&unverified)
+	s.ok(w, map[string]any{
+		"enabled":   s.Mail.Enabled(),
+		"mode":      s.Cfg.MailMode,
+		"host":      s.Cfg.MailHost,
+		"port":      s.Cfg.MailPort,
+		"from":      s.Cfg.MailFrom,
+		"from_name": s.Cfg.MailFromName,
+		"security":  s.Cfg.MailSecurity,
+		// 口令不回传，只说明配没配
+		"has_pass":           s.Cfg.MailPass != "",
+		"require_activation": s.Cfg.RequireAct == 1,
+		"unverified":         unverified,
+		"logs":               logs,
+	})
+}
+
+func (s *Server) handleAdminMailTest(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	if !s.checkCSRF(w, r) {
+		return
+	}
+	var req struct {
+		To string `json:"to"`
+	}
+	if decode(r, &req) != nil {
+		s.fail(w, 400, "参数错误")
+		return
+	}
+	to := strings.TrimSpace(req.To)
+	if to == "" || !strings.Contains(to, "@") {
+		s.fail(w, 400, "收件地址不对")
+		return
+	}
+	body := "这是一封测试邮件。能收到说明 SMTP 配置是通的。\n\n发信时间：" +
+		time.Now().Format("2006-01-02 15:04:05") + "\n站点：" + s.Cfg.SiteName + "\n"
+	if err := s.sendMail(to, "["+s.Cfg.SiteName+"] 测试邮件", body, "test"); err != nil {
+		s.fail(w, 400, "发送失败："+err.Error())
+		return
+	}
+	s.ok(w, map[string]any{"ok": true, "msg": "已发出，去收件箱看看（也查一下垃圾箱）"})
+}
+
+// 手动把人标成已验证：邮件实在发不出去时留个口子。
+func (s *Server) handleAdminVerifyEmail(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	if !s.checkCSRF(w, r) {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if _, err := s.Store.DB.Exec(`UPDATE users SET email_verified=1 WHERE id=?`, id); err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	s.ok(w, map[string]any{"ok": true, "id": id})
 }

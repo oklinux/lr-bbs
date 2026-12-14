@@ -73,6 +73,7 @@ type User struct {
 	GroupName string `json:"group_name"`
 	Avatar    string `json:"avatar"`
 	Status    string `json:"status"`
+	EmailVerified bool `json:"email_verified"`
 	CreatedAt int64  `json:"created_at"`
 }
 

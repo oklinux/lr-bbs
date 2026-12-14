@@ -19,6 +19,12 @@ async function submit() {
     const d = mode.value === 'login'
       ? await api.login(username.value.trim(), password.value)
       : await api.register(username.value.trim(), email.value.trim(), password.value)
+    // 开了邮箱验证时注册不返回会话，只回一句「去点邮件」
+    if (d && d.need_activate) {
+      msg.value = d.msg || '注册成功，请去邮箱点激活链接'
+      mode.value = 'login'
+      return
+    }
     applySession(d)
     router.push('/')
   } catch (e) {
@@ -50,13 +56,13 @@ async function submit() {
         <input id="f-pass" v-model="password" class="input" type="password" autocomplete="current-password" placeholder="至少 6 位" @keyup.enter="submit" />
       </div>
       <div class="toolbar" style="margin-bottom: 0">
-        <button id="f-submit" class="btn primary" :disabled="busy" @click="submit">{{ mode === 'login' ? '登录' : '注册并登录' }}</button>
+        <button id="f-submit" class="btn primary" :disabled="busy" @click="submit">{{ mode === 'login' ? '登录' : '注册' }}</button>
         <span class="row-sub">{{ msg }}</span>
+      </div>
+      <div class="toolbar" style="margin: 4px 0 0" v-if="mode === 'login'">
+        <router-link to="/forgot" class="row-sub">忘记密码</router-link>
       </div>
     </div>
 
-    <p class="row-sub" style="margin-top: 12px">
-      演示账号：admin / admin123（开发者组）；editor / editor123（编辑组）；member / member123（会员组）
-    </p>
   </div>
 </template>

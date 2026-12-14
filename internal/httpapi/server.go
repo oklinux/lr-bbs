@@ -15,6 +15,7 @@ import (
 
 	"ofm/internal/auth"
 	"ofm/internal/config"
+	"ofm/internal/mail"
 	"ofm/internal/model"
 	"ofm/internal/store"
 )
@@ -23,6 +24,7 @@ type Server struct {
 	Cfg   config.Config
 	Store *store.Store
 	Auth  *auth.Service
+	Mail  *mail.Mailer
 	hosts hostCache
 }
 
@@ -34,6 +36,12 @@ const (
 
 func New(cfg config.Config, st *store.Store, au *auth.Service) *Server {
 	s := &Server{Cfg: cfg, Store: st, Auth: au}
+	s.Mail = mail.New(mail.Config{
+		Mode: cfg.MailMode, Host: cfg.MailHost, Port: int(cfg.MailPort),
+		User: cfg.MailUser, Pass: cfg.MailPass, From: cfg.MailFrom,
+		FromName: cfg.MailFromName, Security: cfg.MailSecurity,
+		RequireAct: cfg.RequireAct == 1,
+	})
 	s.loadHosts()
 	return s
 }
@@ -56,6 +64,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("GET /api/auth/me", s.handleMe)
+	mux.HandleFunc("GET /api/auth/activate", s.handleActivate)
+	mux.HandleFunc("POST /api/auth/forgot", s.handleForgot)
+	mux.HandleFunc("POST /api/auth/reset", s.handleReset)
+	mux.HandleFunc("POST /api/auth/resend-activation", s.handleResendActivation)
 
 	mux.HandleFunc("GET /api/categories", s.handleCategories)
 	mux.HandleFunc("GET /api/content", s.handleContentList)
@@ -94,6 +106,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/admin/domains", s.handleAdminDomainCreate)
 	mux.HandleFunc("POST /api/admin/domains/{id}/primary", s.handleAdminDomainPrimary)
 	mux.HandleFunc("DELETE /api/admin/domains/{id}", s.handleAdminDomainDelete)
+	mux.HandleFunc("GET /api/admin/mail", s.handleAdminMail)
+	mux.HandleFunc("POST /api/admin/mail/test", s.handleAdminMailTest)
+	mux.HandleFunc("POST /api/admin/users/{id}/verify-email", s.handleAdminVerifyEmail)
 
 	mux.HandleFunc("/uploads/", s.serveUploads)
 	mux.HandleFunc("/", s.serveSPA)
