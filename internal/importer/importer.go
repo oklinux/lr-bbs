@@ -140,8 +140,17 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 			if exists > 0 {
 				return nil
 			}
+			// 源站的 parentid 是源库 fid，直接搬过来会指到目标库的另一个分类上
+			// （实测「内核与驱动」的父被指成它自己）。导出侧改传父版块名，这里按名找 id。
+			var parentID int64
+			if pn := strings.TrimSpace(str(rec, "parent_name")); pn != "" && pn != name {
+				tx.QueryRow(`SELECT id FROM categories WHERE type='forum' AND name=? ORDER BY id LIMIT 1`, pn).Scan(&parentID)
+				if parentID == 0 {
+					fmt.Fprintf(os.Stderr, "版块 %q 的父级 %q 还没导入，先挂到顶级\n", name, pn)
+				}
+			}
 			if _, err := tx.Exec(`INSERT INTO categories(type,parent_id,name,slug,description,sort_no) VALUES('forum',?,?,?,?,?)`,
-				num(rec, "parent_id"), name, slug, str(rec, "description"), num(rec, "displayorder")); err != nil {
+				parentID, name, slug, str(rec, "description"), num(rec, "displayorder")); err != nil {
 				return err
 			}
 			res.Categories++

@@ -114,7 +114,7 @@ ofm import mediawiki mediawiki.jsonl
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DZ_DB` / `MW_DB` | 必填 | 源库名 |
-| `DZ_HOST` `DZ_PORT` `DZ_USER` `DZ_PASS` | localhost / 3306 / root / 空 | 连接信息 |
+| `DZ_HOST` `DZ_PORT` `DZ_USER` `DZ_PASS` | 留空 / 3306 / root / 空 | 连接信息。`DZ_HOST` 留空时走 mysql 客户端的默认连接（socket 或 my.cnf），本机 root 只有 unix_socket 认证时只能这么连 |
 | `DZ_PREFIX` | `pre_` | 表前缀 |
 | `DZ_OUT` | `discuz.jsonl` | 输出文件 |
 | `DZ_ARTICLE_CAT` | `旧站编辑稿` | 门户文章统一归到的博客分类根 |

@@ -217,7 +217,9 @@ img { max-width: 100%; }
   color: #d7e0ea;
   padding: 12px;
   border-radius: 10px;
-  overflow-x: auto;
+  /* 手机上代码块横滑很难用，长行直接折行 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.6;
 }

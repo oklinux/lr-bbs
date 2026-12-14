@@ -28,7 +28,7 @@ import sys
 from datetime import datetime, timezone
 
 ENV = os.environ
-HOST = ENV.get("MW_HOST", "localhost")
+HOST = ENV.get("MW_HOST", "")   # 留空走 mysql 客户端的默认连接（socket 或 my.cnf）
 PORT = ENV.get("MW_PORT", "3306")
 USER = ENV.get("MW_USER", "root")
 PASS = ENV.get("MW_PASS", "")
@@ -77,8 +77,13 @@ def unescape_field(v):
 
 
 def query(sql):
-    cmd = ["mysql", "-h", HOST, "-P", PORT, "-u", USER,
-           "--default-character-set=utf8mb4", "-B", "-N", "--skip-column-names", DB, "-e", sql]
+    cmd = ["mysql"]
+    if HOST:
+        # 显式给 -h 时 mysql 客户端会走 TCP；本机 root 常常只配了 unix_socket，
+        # 那样会直接 Access denied，所以 HOST 留空时干脆不传，让它走 socket。
+        cmd += ["-h", HOST, "-P", PORT]
+    cmd += ["-u", USER, "--default-character-set=utf8mb4",
+            "-B", "-N", "--skip-column-names", DB, "-e", sql]
     env = dict(os.environ)
     if PASS:
         env["MYSQL_PWD"] = PASS

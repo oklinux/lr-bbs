@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 ENV = os.environ
-HOST = ENV.get("DZ_HOST", "localhost")
+HOST = ENV.get("DZ_HOST", "")   # 留空走 mysql 客户端的默认连接（socket 或 my.cnf）
 PORT = ENV.get("DZ_PORT", "3306")
 USER = ENV.get("DZ_USER", "root")
 PASS = ENV.get("DZ_PASS", "")
@@ -120,14 +120,13 @@ def unescape_field(v):
 
 def query(sql):
     """跑一条 SELECT，返回 list[list[str]]。"""
-    cmd = [
-        "mysql",
-        "-h", HOST, "-P", PORT, "-u", USER,
-        "--default-character-set=utf8mb4",
-        "-B", "-N", "--skip-column-names",
-        DB,
-        "-e", sql,
-    ]
+    cmd = ["mysql"]
+    if HOST:
+        # 显式给 -h 时 mysql 客户端会走 TCP；本机 root 常常只配了 unix_socket，
+        # 那样会直接 Access denied，所以 HOST 留空时干脆不传，让它走 socket。
+        cmd += ["-h", HOST, "-P", PORT]
+    cmd += ["-u", USER, "--default-character-set=utf8mb4",
+            "-B", "-N", "--skip-column-names", DB, "-e", sql]
     env = dict(os.environ)
     if PASS:
         env["MYSQL_PWD"] = PASS
@@ -167,19 +166,48 @@ def export_users(fh):
 
 
 def export_forums(fh):
+    """版块带父名输出，父版块排在前面。
+
+    源站的 parentid 是 fid，目标库的 parent_id 是另一套自增 id，直接搬会指错
+    （实测把「内核与驱动」的父指成了它自己）。所以这里传父版块的名字，
+    导入侧按名字找目标分类 id；同时保证父先于子输出，否则父还不存在。
+    """
     rows = query(
         "SELECT fid, name, description, parentid, displayorder FROM %sforum_forum "
-        "WHERE status=1 ORDER BY displayorder, fid" % PREFIX)
-    for fid, name, desc, pid, order in rows:
+        "WHERE status=1" % PREFIX)
+    names = {to_int(r[0]): clean_title(r[1]) for r in rows}
+
+    pending = list(rows)
+    ordered, done = [], set()
+    while pending:
+        progressed = False
+        for r in pending[:]:
+            pid = to_int(r[3])
+            if pid == 0 or pid not in names or pid in done:
+                ordered.append(r)
+                done.add(to_int(r[0]))
+                pending.remove(r)
+                progressed = True
+        if not progressed:      # 源站有环，原样收尾，别在这里死循环
+            ordered.extend(pending)
+            break
+
+    for fid, name, desc, pid, order in ordered:
         name = clean_title(name)
         if not name:
             bump("版块名为空跳过")
             continue
+        pid = to_int(pid)
+        parent_name = names.get(pid, "") if pid and pid != to_int(fid) else ""
         emit(fh, {"kind": "forum", "id": to_int(fid), "name": name,
                   "description": clean_title(desc),
-                  "parent_id": to_int(pid), "displayorder": to_int(order)})
+                  "parent_id": pid, "parent_name": parent_name,
+                  "displayorder": to_int(order)})
         bump("forum")
-    print("  版块 %d" % stats.get("forum", 0), file=sys.stderr)
+    print("  版块 %d（其中二级 %d）" % (
+        stats.get("forum", 0),
+        sum(1 for r in ordered if clean_title(r[1]) and to_int(r[3]) in names and to_int(r[3]) != to_int(r[0]))),
+        file=sys.stderr)
 
 
 def export_topics(fh):
