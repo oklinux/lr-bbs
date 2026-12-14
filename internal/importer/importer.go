@@ -93,6 +93,22 @@ func refreshReplyCounts(db *sql.DB) error {
 	return err
 }
 
+// srcTag 把源站主键写成 <源站>:<id>。目标库自增 id 和源站 id 是两套体系，
+// 只有这条字符串能让两边对上；靠标题对，同名就会挂错。
+func srcTag(kind string, rec map[string]any) string {
+	id := num(rec, "id")
+	if id == 0 {
+		return ""
+	}
+	// 优先用源库名：两个 MediaWiki 源的 page_id 都从 1 开始，只带 kind 会互相顶掉。
+	// 老 JSONL 没有 site 字段，退回 kind，行为与之前一致。
+	site := str(rec, "site")
+	if site == "" {
+		site = kind
+	}
+	return fmt.Sprintf("%s:%d", site, id)
+}
+
 func str(rec map[string]any, k string) string {
 	if v, ok := rec[k]; ok {
 		switch t := v.(type) {
@@ -191,24 +207,29 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 				return err
 			}
 			// 分类根要真挂到文章上；此前这里传 0，category_id 悬空，门户文章全归不到「旧站编辑稿」
-			return insertContent(tx, "blog", str(rec, "title"), str(rec, "body"), authorID(tx, str(rec, "author")), catID, num(rec, "dateline"), render.Slugify(str(rec, "title")), res)
+			return insertContent(tx, "blog", str(rec, "title"), str(rec, "body"), authorID(tx, str(rec, "author")), catID, num(rec, "dateline"), render.Slugify(str(rec, "title")), srcTag(kind, rec), res)
 		case "topic":
 			body := str(rec, "firstpost_body")
 			author := authorID(tx, str(rec, "author"))
 			var catID int64
 			tx.QueryRow(`SELECT id FROM categories WHERE type='forum' AND name=? LIMIT 1`, str(rec, "forum")).Scan(&catID)
-			return insertContent(tx, "forum", str(rec, "title"), body, author, catID, num(rec, "dateline"), "", res)
+			return insertContent(tx, "forum", str(rec, "title"), body, author, catID, num(rec, "dateline"), "", srcTag(kind, rec), res)
 		case "reply":
-			// 回复按主题标题找回 content。源站 post 只带 tid，目标库没有存源 tid，
-			// 所以导出侧把主题标题一并带上。
-			title := strings.TrimSpace(str(rec, "topic_title"))
-			if title == "" {
-				return fmt.Errorf("reply without topic title")
-			}
+			// 先按源站 tid 找主题（content.source = discuz:<tid>），找不到再退回标题匹配。
+			// 标题只是兜底，遇到两版块同名主题就靠不住。
 			var cid int64
-			tx.QueryRow(`SELECT id FROM content WHERE type='forum' AND title=? ORDER BY id LIMIT 1`, title).Scan(&cid)
+			if tid := num(rec, "topic_id"); tid > 0 {
+				tx.QueryRow(`SELECT id FROM content WHERE type='forum' AND source=? LIMIT 1`, fmt.Sprintf("%s:%d", kind, tid)).Scan(&cid)
+			}
+			title := strings.TrimSpace(str(rec, "topic_title"))
+			if cid == 0 && title != "" {
+				tx.QueryRow(`SELECT id FROM content WHERE type='forum' AND title=? ORDER BY id LIMIT 1`, title).Scan(&cid)
+				if cid != 0 {
+					fmt.Fprintf(os.Stderr, "回复 #%s 的源主题 tid=%s 没对上，退回标题 %q 定位\n", str(rec, "id"), str(rec, "topic_id"), title)
+				}
+			}
 			if cid == 0 {
-				return fmt.Errorf("reply without topic: %s", title)
+				return fmt.Errorf("reply without topic: tid=%s title=%s", str(rec, "topic_id"), title)
 			}
 			author, err := userFor(tx, authorID(tx, str(rec, "author")))
 			if err != nil {
@@ -218,9 +239,14 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 			if ts == 0 {
 				ts = time.Now().Unix()
 			}
-			// reply 表没有源 id 列，用（主题 + 作者 + 时间）当幂等键
+			// 幂等键是源站 pid；没有 id 的旧 JSONL 才退回（主题 + 作者 + 时间）
+			src := srcTag(kind, rec)
 			var dup int
-			if err := tx.QueryRow(`SELECT count(*) FROM reply WHERE content_id=? AND author_id=? AND created_at=?`, cid, author, ts).Scan(&dup); err != nil {
+			if src != "" {
+				if err := tx.QueryRow(`SELECT count(*) FROM reply WHERE source=?`, src).Scan(&dup); err != nil {
+					return err
+				}
+			} else if err := tx.QueryRow(`SELECT count(*) FROM reply WHERE content_id=? AND author_id=? AND created_at=?`, cid, author, ts).Scan(&dup); err != nil {
 				return err
 			}
 			if dup > 0 {
@@ -231,8 +257,8 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 				return err
 			}
 			body := str(rec, "body")
-			if _, err := tx.Exec(`INSERT INTO reply(content_id,position,is_first,body,body_html,author_id,invisible,created_at) VALUES(?,?,0,?,?,?,0,?)`,
-				cid, pos, body, render.ToHTML(body, "bbcode", "forum"), author, ts); err != nil {
+			if _, err := tx.Exec(`INSERT INTO reply(content_id,position,is_first,body,body_html,author_id,invisible,created_at,source) VALUES(?,?,0,?,?,?,0,?,?)`,
+				cid, pos, body, render.ToHTML(body, "bbcode", "forum"), author, ts, src); err != nil {
 				return err
 			}
 			res.Replies++
@@ -248,7 +274,7 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 			}
 			var catID int64
 			tx.QueryRow(`SELECT id FROM categories WHERE type='wiki' LIMIT 1`).Scan(&catID)
-			return insertContent(tx, "wiki", title, str(rec, "text"), 1, catID, num(rec, "timestamp"), render.Slugify(title), res)
+			return insertContent(tx, "wiki", title, str(rec, "text"), 1, catID, num(rec, "timestamp"), render.Slugify(title), srcTag(kind, rec), res)
 		case "revision":
 			var cid int64
 			tx.QueryRow(`SELECT id FROM content WHERE type='wiki' AND slug=? LIMIT 1`, render.Slugify(str(rec, "title"))).Scan(&cid)
@@ -257,8 +283,13 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 			}
 			// 用源站 rev_id 做幂等键，重复导入不会把同一版历史追加两遍
 			mark := "导入 #" + str(rec, "id")
+			rsrc := srcTag(kind, rec)
 			var dup int
-			if err := tx.QueryRow(`SELECT count(*) FROM revision WHERE content_id=? AND comment=?`, cid, mark).Scan(&dup); err != nil {
+			if rsrc != "" {
+				if err := tx.QueryRow(`SELECT count(*) FROM revision WHERE source=?`, rsrc).Scan(&dup); err != nil {
+					return err
+				}
+			} else if err := tx.QueryRow(`SELECT count(*) FROM revision WHERE content_id=? AND comment=?`, cid, mark).Scan(&dup); err != nil {
 				return err
 			}
 			if dup > 0 {
@@ -272,8 +303,8 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 			if err := tx.QueryRow(`SELECT COALESCE(MAX(rev_no),0)+1 FROM revision WHERE content_id=?`, cid).Scan(&no); err != nil {
 				return err
 			}
-			_, err = tx.Exec(`INSERT INTO revision(content_id,rev_no,body,format,editor_id,comment,created_at) VALUES(?,?,?,?,?,?,?)`,
-				cid, no, str(rec, "text"), "wikitext", editor, mark, num(rec, "timestamp"))
+			_, err = tx.Exec(`INSERT INTO revision(content_id,rev_no,body,format,editor_id,comment,created_at,source) VALUES(?,?,?,?,?,?,?,?)`,
+				cid, no, str(rec, "text"), "wikitext", editor, mark, num(rec, "timestamp"), rsrc)
 			if err == nil {
 				res.Revisions++
 			}
@@ -283,7 +314,7 @@ func apply(tx *sql.Tx, kind string, rec map[string]any, res *Result) error {
 	return fmt.Errorf("unknown kind %q", rk)
 }
 
-func insertContent(tx *sql.Tx, typ, title, body string, author, cat, ts int64, slug string, res *Result) error {
+func insertContent(tx *sql.Tx, typ, title, body string, author, cat, ts int64, slug, source string, res *Result) error {
 	if strings.TrimSpace(title) == "" {
 		return fmt.Errorf("empty title")
 	}
@@ -310,16 +341,22 @@ func insertContent(tx *sql.Tx, typ, title, body string, author, cat, ts int64, s
 	} else if typ == "wiki" {
 		format = "wikitext"
 	}
+	// 有源站主键就只认它。退回「类型+标题+slug」会把两版块的同名主题并成一条：
+	// 后到的那个被当作重复静默跳过，它的回复就只能靠标题挂到前一个上。
 	var dup int
-	if err := tx.QueryRow(`SELECT count(*) FROM content WHERE type=? AND title=? AND slug=?`, typ, title, slug).Scan(&dup); err != nil {
+	if source != "" {
+		if err := tx.QueryRow(`SELECT count(*) FROM content WHERE source=?`, source).Scan(&dup); err != nil {
+			return err
+		}
+	} else if err := tx.QueryRow(`SELECT count(*) FROM content WHERE type=? AND title=? AND slug=?`, typ, title, slug).Scan(&dup); err != nil {
 		return err
 	}
 	if dup > 0 {
 		return nil
 	}
-	_, err = tx.Exec(`INSERT INTO content(type,slug,title,body,body_html,format,author_id,category_id,status,created_at,updated_at,last_reply_at)
-		VALUES(?,?,?,?,?,?,?,?,'published',?,?,?)`,
-		typ, slug, title, body, render.ToHTML(body, format, typ), format, author, cat, ts, ts, ts)
+	_, err = tx.Exec(`INSERT INTO content(type,slug,title,body,body_html,format,author_id,category_id,status,created_at,updated_at,last_reply_at,source)
+		VALUES(?,?,?,?,?,?,?,?,'published',?,?,?,?)`,
+		typ, slug, title, body, render.ToHTML(body, format, typ), format, author, cat, ts, ts, ts, source)
 	if err != nil {
 		return err
 	}

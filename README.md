@@ -95,12 +95,14 @@ cp ofm.conf.example ofm.conf   # 按需改
 导入器不直连 MySQL：在源库侧把数据导成 JSONL（每行一个对象），`ofm import` 只做字段映射与分批提交（每 500 行一个事务）。
 
 Discuz 侧 `kind`：`user` / `forum` / `topic` / `reply` / `article`；MediaWiki 侧：`page` / `revision`。
-重复导入是幂等的（内容按 `type + slug + title` 判重，回复按主题 + 作者 + 时间判重，wiki 历史版本按源站 rev_id 记在 `comment` 里判重），可以反复跑。
+每条记录都带 `site`（源库名）和 `id`（源站主键），导入时落成 `source` 列，形如 `discuz:107`。重复导入就按 `source` 判重，可以反复跑；同一份 JSONL 跑十遍结果不变。
+
+`source` 也承担定位作用：回复按 `topic_id` 找 `content.source = <site>:<tid>`，不再靠标题猜。两个版块有同名主题、或者两个 MediaWiki 源的 page_id 都从 1 起，都不会互相顶掉。老 JSONL 没有 `site` / `topic_id` 时退回原来的标题匹配与 `type+slug+title` 判重，对不上会打告警。
 
 几处约定：
 
 - `forum` 带 `parent_name` 而不是源站 `parentid`。两边 id 体系不同，直接搬会把子版块挂到错的父级上；导出侧保证父版块先于子版块输出。
-- `reply` 带 `topic_title` 用来找回所属主题，导入后统一回算 `content.reply_count` 与 `last_reply_at`。
+- `reply` 带 `topic_id`（首选，按源站主题 id 定位）与 `topic_title`（兜底）；导入后统一回算 `content.reply_count` 与 `last_reply_at`，逐条累加在重跑和乱序时会算错。
 - 主题与回复都会过滤 `displayorder < 0`（被删）和 `invisible < 0`（审核中/被删），导出脚本里 `DZ_INCLUDE_DELETED=1` 可以放开。
 
 `tools/` 下有两个导出脚本，只用源站上已有的 `mysql` 命令行客户端，不装 Python 驱动；密码走 `~/.my.cnf` 或 `MYSQL_PWD`，不进命令行。两者都只读，不对源库做任何写操作。

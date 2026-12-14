@@ -120,6 +120,8 @@ def norm_title(t):
 
 
 def emit(fh, obj):
+    # 带上源库名：不同源站的 page_id / tid 都从 1 起，导入侧靠 site:id 才不会互相顶掉
+    obj.setdefault("site", DB)
     fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 

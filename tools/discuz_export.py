@@ -149,6 +149,8 @@ def to_int(v):
 
 
 def emit(fh, obj):
+    # 带上源库名：不同源站的 page_id / tid 都从 1 起，导入侧靠 site:id 才不会互相顶掉
+    obj.setdefault("site", DB)
     fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
@@ -250,14 +252,14 @@ def export_replies(fh):
     """主题下的回复楼层（first=0）。
 
     老论坛的价值大半在回复里，只导首帖等于把讨论丢光。
-    逐行带主题标题，导入侧按标题找回 content id。
+    带 tid（导入侧按源站主题 id 定位）和主题标题（tid 对不上时兜底）。
     """
     where = "" if INCLUDE_DELETED else "AND t.displayorder >= 0 AND p.invisible >= 0 "
     last = 0
     prev = -1
     while True:
         rows = query(
-            "SELECT p.pid, t.subject, f.name, p.author, p.dateline, p.message "
+            "SELECT p.pid, t.tid, t.subject, f.name, p.author, p.dateline, p.message "
             "FROM %sforum_post p "
             "JOIN %sforum_thread t ON t.tid = p.tid "
             "LEFT JOIN %sforum_forum f ON f.fid = t.fid "
@@ -266,14 +268,14 @@ def export_replies(fh):
         if not rows:
             break
         page_max = last
-        for pid, subject, fname, author, dl, msg in rows:
+        for pid, tid, subject, fname, author, dl, msg in rows:
             last = max(last, to_int(pid))
             page_max = last
             title = clean_title(subject)
-            if not title:
-                bump("回复所属主题标题为空跳过")
+            if not title and not to_int(tid):
+                bump("回复所属主题无 id 也无标题跳过")
                 continue
-            emit(fh, {"kind": "reply", "id": to_int(pid),
+            emit(fh, {"kind": "reply", "id": to_int(pid), "topic_id": to_int(tid),
                       "topic_title": title, "forum": clean_title(fname),
                       "author": (author or "").strip(), "dateline": to_int(dl),
                       "body": clean_body(msg)})
