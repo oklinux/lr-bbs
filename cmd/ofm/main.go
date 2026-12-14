@@ -1,0 +1,201 @@
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"ofm/internal/auth"
+	"ofm/internal/config"
+	"ofm/internal/httpapi"
+	"ofm/internal/importer"
+	"ofm/internal/model"
+	"ofm/internal/store"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Println("用法: ofm <serve|migrate|rebuild|import> [参数]")
+		os.Exit(2)
+	}
+	cfg, err := config.Load("ofm.conf")
+	if err != nil {
+		log.Fatalf("读取配置失败: %v", err)
+	}
+	switch os.Args[1] {
+	case "serve":
+		serve(cfg)
+	case "migrate":
+		st, err := store.Open(cfg.DB)
+		if err != nil {
+			log.Fatal(err)
+		}
+		n, err := st.Migrate()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("migrations applied: %d\n", n)
+	case "rebuild":
+		st, err := store.Open(cfg.DB)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer st.Close()
+		n, err := st.RebuildHTML()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("重新渲染 %d 条正文\n", n)
+	case "import":
+		if len(os.Args) < 4 {
+			fmt.Println("用法: ofm import <discuz|mediawiki> <file.jsonl>")
+			os.Exit(2)
+		}
+		st, err := store.Open(cfg.DB)
+		if err != nil {
+			log.Fatal(err)
+			}
+		if _, err := st.Migrate(); err != nil {
+			log.Fatal(err)
+		}
+		res, err := importer.Run(st, os.Args[2], os.Args[3])
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("导入完成: %+v\n", res)
+	default:
+		fmt.Println("未知子命令:", os.Args[1])
+		os.Exit(2)
+	}
+}
+
+func serve(cfg config.Config) {
+	st, err := store.Open(cfg.DB)
+	if err != nil {
+		log.Fatalf("打开数据库失败: %v", err)
+	}
+	defer st.Close()
+	if n, err := st.Migrate(); err != nil {
+		log.Fatalf("迁移失败: %v", err)
+	} else if n > 0 {
+		log.Printf("应用了 %d 个迁移", n)
+	}
+	if err := st.Seed(); err != nil {
+		log.Fatalf("初始化失败: %v", err)
+	}
+
+	key, err := loadOrCreateKey(cfg.SessionKey)
+	if err != nil {
+		log.Fatalf("会话密钥不可用: %v", err)
+	}
+	au := &auth.Service{DB: st.DB, Key: key, DevGroup: cfg.DevGroup, EditorGroup: cfg.EditorGroup, SessionTTL: 30 * 24 * time.Hour}
+	if err := bootstrapAccounts(st, au); err != nil {
+		log.Fatalf("账号初始化失败: %v", err)
+	}
+	if err := bootstrapDemo(st); err != nil {
+		log.Fatalf("演示数据初始化失败: %v", err)
+	}
+
+	os.MkdirAll(cfg.Upload, 0o755)
+	srv := httpapi.New(cfg, st, au)
+	log.Printf("%s 已启动，监听 %s，数据库 %s", cfg.SiteName, cfg.Listen, cfg.DB)
+	log.Fatal(srv.Run())
+}
+
+func loadOrCreateKey(path string) ([]byte, error) {
+	if b, err := os.ReadFile(path); err == nil && len(b) >= 32 {
+		return b, nil
+	}
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func bootstrapAccounts(st *store.Store, au *auth.Service) error {
+	var n int
+	if err := st.DB.QueryRow(`SELECT count(*) FROM users WHERE group_id IN (1,2)`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	if _, err := au.CreateUser("admin", "admin@example.com", "admin123", 1); err != nil {
+		return err
+	}
+	if _, err := au.CreateUser("editor", "editor@example.com", "editor123", 2); err != nil {
+		return err
+	}
+	if _, err := au.CreateUser("member", "member@example.com", "member123", 3); err != nil {
+		return err
+	}
+	return nil
+}
+
+// bootstrapDemo 建一批演示内容，保证首页不是空的。
+func bootstrapDemo(st *store.Store) error {
+	var n int
+	if err := st.DB.QueryRow(`SELECT count(*) FROM content`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	var adminID, editorID int64 = 1, 2
+	var general, tech, notes, docs int64
+	st.DB.QueryRow(`SELECT id FROM categories WHERE type='forum' AND slug='general'`).Scan(&general)
+	st.DB.QueryRow(`SELECT id FROM categories WHERE type='forum' AND slug='tech'`).Scan(&tech)
+	st.DB.QueryRow(`SELECT id FROM categories WHERE type='blog' AND slug='notes'`).Scan(&notes)
+	st.DB.QueryRow(`SELECT id FROM categories WHERE type='wiki' AND slug='docs'`).Scan(&docs)
+
+	f1 := &model.Content{Type: "forum", Title: "站规与发帖须知", CategoryID: general, AuthorID: adminID,
+		Body: "[b]先说三件事[/b]\n\n1. 技术贴发到「技术交流」，站务问题发这里；\n2. 贴代码用 [code] 标签包起来；\n3. 不许贴广告。\n\n有问题就在下面回帖。", IsPinned: true}
+	if err := st.ContentCreate(f1); err != nil {
+		return err
+	}
+	f2 := &model.Content{Type: "forum", Title: "Go 版论坛上线了，手机也能刷", CategoryID: tech, AuthorID: adminID,
+		Body: "后端是 Go 单二进制，前端 Vue，数据库一个 SQLite 文件。\n\n手机浏览器直接打开首页就行，底部有导航栏。\n\n[code]go build ./cmd/ofm[/code]"}
+	if err := st.ContentCreate(f2); err != nil {
+		return err
+	}
+	f3 := &model.Content{Type: "forum", Title: "贴代码的格式怎么用？", CategoryID: tech, AuthorID: editorID,
+		Body: "想问下 [code] 标签能不能带语言，比如 [code=go]。"}
+	if err := st.ContentCreate(f3); err != nil {
+		return err
+	}
+	st.ReplyCreate(&model.Reply{ContentID: f3.ID, AuthorID: adminID, Body: "可以，写成 [code=go]...[/code]，渲染时会带上语言标记。"}, "forum")
+	st.ReplyCreate(&model.Reply{ContentID: f3.ID, AuthorID: editorID, Body: "试了下，管用。"}, "forum")
+
+	b1 := &model.Content{Type: "blog", Title: "为什么这个站用 SQLite", CategoryID: notes, AuthorID: editorID, Tags: "sqlite,go",
+		Body: "## 一句话\n\n六十四万行的小库，单写者不是瓶颈。\n\n## 两个前提\n\n- 导入分批提交\n- WAL 打开\n\n真正要担心的是中文分词，不是并发。"}
+	if err := st.ContentCreate(b1); err != nil {
+		return err
+	}
+	b2 := &model.Content{Type: "blog", Title: "旧站编辑稿：写在迁移之前", CategoryID: notes, AuthorID: editorID, Tags: "迁移",
+		Body: "门户那一千多篇要并入博客，旧编辑稿单独放一个分类根，不混进用户专栏。"}
+	if err := st.ContentCreate(b2); err != nil {
+		return err
+	}
+
+	w1 := &model.Content{Type: "wiki", Title: "首页", Slug: "home", CategoryID: docs, AuthorID: adminID,
+		Body: "= 项目文档 =\n\n这里是 Wiki 首页。\n\n== 快速开始 ==\n\n* 装 Go 1.22 以上\n* go build ./cmd/ofm\n* ./ofm serve\n\n链接写法：[[部署说明|部署]]"}
+	if err := st.ContentCreate(w1); err != nil {
+		return err
+	}
+	st.RevisionCreate(w1.ID, adminID, w1.Body, "wikitext", "创建")
+	w2 := &model.Content{Type: "wiki", Title: "部署说明", Slug: "deploy", CategoryID: docs, AuthorID: adminID,
+		Body: "== 三件东西 ==\n\n* 一个二进制\n* 一份前端产物\n* 一个数据文件\n\n== 交叉编译 ==\n\nCGO_ENABLED=0 GOARCH=mips64le GOMIPS=softfloat 打龙芯包。"}
+	if err := st.ContentCreate(w2); err != nil {
+		return err
+	}
+	st.RevisionCreate(w2.ID, adminID, w2.Body, "wikitext", "创建")
+	return nil
+}

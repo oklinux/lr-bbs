@@ -1,0 +1,11 @@
+data/
+bin/
+shots/
+*.db
+*.db-wal
+*.db-shm
+ofm.conf
+web/node_modules/
+web/dist/
+
+*.log

@@ -1,0 +1,148 @@
+# ofm —— 论坛 / 博客 / Wiki 三合一
+
+一个 Go 单二进制服务（HTTP + JSON API）、一个 Vue 3 单页前端、一个 SQLite 数据文件。
+三种内容共用一套模型与权限：`Content`（forum/blog/wiki 用 `type` 区分）、`Reply`（只有论坛楼层用）、`Revision`（只有 Wiki 版本用）。
+
+## 构建
+
+```bash
+# 后端（需要 Go 1.22+）
+go build -o bin/ofm ./cmd/ofm
+
+# 前端（需要 Node 18+）
+cd web && npm install && npm run build
+```
+
+前端产物在 `web/dist`，由 Go 服务直接托管；同端口同源，`/api/*` 走 JSON，其余路径回退到 `index.html`。
+
+## 运行
+
+```bash
+cp ofm.conf.example ofm.conf   # 按需改
+./bin/ofm serve
+```
+
+默认监听 `0.0.0.0:8087`，手机和电脑用同一个地址打开即可（页面按移动优先布局，底部固定导航）。
+
+其他子命令：
+
+```bash
+./bin/ofm migrate                      # 只跑迁移
+./bin/ofm rebuild                      # 按当前渲染规则重算所有正文 HTML
+./bin/ofm import discuz   data.jsonl   # 从 Discuz 侧导出的 JSONL 导入
+./bin/ofm import mediawiki data.jsonl  # 从 MediaWiki 侧导出的 JSONL 导入
+```
+
+## 配置（ofm.conf）
+
+| 键 | 说明 |
+|---|---|
+| `listen` | 监听地址，默认 `0.0.0.0:8087` |
+| `db` | SQLite 文件路径，默认 `data/ofm.db` |
+| `static` | 前端产物目录，默认 `web/dist` |
+| `upload` | 附件目录，默认 `data/uploads` |
+| `site_name` | 站名 |
+| `base_url` | 生成 RSS 用的外部地址，留空则按请求 Host 推 |
+| `session_key` | 会话签名密钥文件，不存在时自动生成 32 字节 |
+| `dev_group` / `editor_group` | 开发者组 / 编辑组的组 ID，不写死在代码里 |
+| `max_upload_mb` | 单文件上限，默认 32 |
+
+同名环境变量 `OFM_*` 可覆盖配置。
+
+## 权限（按用户组，不按 uid）
+
+- `developer` 组：Wiki 的新建、编辑、回滚；`wiki_writable=1`
+- `editor` 组：博客专栏与发文；`blog_writable=1`
+- `member` 组：论坛发帖回帖
+- `guest` 组：只读
+
+两组不交叉：开发者组不自动拿到博客权限，编辑组不能改 Wiki。首次启动会建三个演示账号（`admin` / `editor` / `member`，密码见 `cmd/ofm/main.go` 的 `bootstrapAccounts`），上线前请改掉。
+
+## API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康检查 |
+| POST | `/api/auth/login` `/api/auth/logout` `/api/auth/register` | 登录 / 退出 / 注册 |
+| GET | `/api/auth/me` | 当前用户与组权限 |
+| GET | `/api/categories` | 分类，`?type=forum/blog/wiki` |
+| GET | `/api/content` | 列表，`?type=&cat=&page=&size=` |
+| POST / PUT / DELETE | `/api/content`、`/api/content/{id}` | 新建 / 修改 / 软删除 |
+| GET | `/api/content/{id}` | 详情，论坛带楼层、Wiki 带版本 |
+| GET | `/api/page` | 按 `?type=&slug=` 取页面 |
+| GET / POST | `/api/reply` | 楼层列表 / 发楼层 |
+| GET / POST | `/api/revision` | 版本列表 / 写版本 |
+| POST | `/api/revision/rollback` | 回滚到某版本 |
+| GET | `/api/search` | FTS5 全文搜索 |
+| GET | `/api/stats` | 各类计数 |
+| GET | `/api/feed` | RSS |
+| POST | `/api/upload` | 附件上传，返回 `/uploads/<name>` |
+
+写请求要带 `X-CSRF` 头（登录接口返回的 `csrf`），会话是 HttpOnly cookie + SameSite=Lax。
+
+## 正文格式
+
+| 类型 | format | 语法 |
+|---|---|---|
+| forum | `bbcode` | `[b] [i] [u] [s] [url] [img] [quote] [code=lang] [list][*]` |
+| blog | `md` | CommonMark（goldmark，禁裸 HTML） |
+| wiki | `wikitext` | `== 标题 ==`、`'''粗体'''`、`''斜体''`、`[[页面\|显示]]`、`* 列表` |
+
+渲染在写入时落库成 `body_html`，改转换器后跑 `ofm rebuild` 重算。
+
+## 导入格式
+
+导入器不直连 MySQL：在源库侧把数据导成 JSONL（每行一个对象），`ofm import` 只做字段映射与分批提交（每 500 行一个事务）。
+
+Discuz 侧 `kind`：`user` / `forum` / `topic` / `article`；MediaWiki 侧：`page` / `revision`。
+重复导入是幂等的（内容按 `type + slug + title` 判重，wiki 历史版本按源站 rev_id 记在 `comment` 里判重），可以反复跑。
+
+`tools/` 下有两个导出脚本，只用源站上已有的 `mysql` 命令行客户端，不装 Python 驱动；密码走 `~/.my.cnf` 或 `MYSQL_PWD`，不进命令行。两者都只读，不对源库做任何写操作。
+
+```bash
+# Discuz：用户在 / 版块 / 主题首帖 / 门户文章
+DZ_DB=discuz python3 tools/discuz_export.py
+ofm import discuz discuz.jsonl
+
+# MediaWiki：页面当前版本 + 历史版本
+MW_DB=wiki python3 tools/mediawiki_export.py
+ofm import mediawiki mediawiki.jsonl
+```
+
+用环境变量调参，不设位置参数：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DZ_DB` / `MW_DB` | 必填 | 源库名 |
+| `DZ_HOST` `DZ_PORT` `DZ_USER` `DZ_PASS` | localhost / 3306 / root / 空 | 连接信息 |
+| `DZ_PREFIX` | `pre_` | 表前缀 |
+| `DZ_OUT` | `discuz.jsonl` | 输出文件 |
+| `DZ_ARTICLE_CAT` | `旧站编辑稿` | 门户文章统一归到的博客分类根 |
+| `DZ_BATCH` | 2000 | 分页大小（按 tid / aid 游标翻页） |
+| `DZ_INCLUDE_DELETED` | 关 | 设为 1 时连 `displayorder=-1` 的帖一起导 |
+| `MW_PREFIX` | 空 | 表前缀 |
+| `MW_ALL_NS` | 关 | 设为 1 时连模板/帮助等命名空间一起导 |
+| `MW_HISTORY` | 开 | 设为 0 时不导历史版本 |
+
+导出的正文会做清理：`[attach]` 类附件标记、`{:2_25:}` 表情码、`[hide]` `[free]` 等权限标记被剥掉（目标站表达不了），其余 BBCode 原样保留；脚本结束会打印剥掉了多少处。
+
+## 目录
+
+```
+cmd/ofm/          入口（serve / migrate / rebuild / import）
+internal/httpapi  路由表、中间件、JSON、各入口 handler
+internal/model    Content / Reply / Revision / User / Group / Category
+internal/store    database/sql、手写 SQL、migration（go:embed）
+internal/auth     PBKDF2 口令、会话、组判定
+internal/render   BBCode / Markdown / wikitext → HTML
+internal/importer Discuz 与 MediaWiki 的 JSONL 导入
+internal/store/migrations  000001 建八表与 FTS5
+tools/            源库导出脚本（discuz_export.py / mediawiki_export.py）
+web/              Vue 3 + Vite；shoot.mjs 手机视口截图，e2e.mjs 端到端用例
+```
+
+## 已知边界
+
+- SQLite 单写者：批量导入必须分批提交，不追高并发写。
+- FTS5 用 trigram 分词，中文子串可搜；两个字的短词靠 LIKE 兜底。
+- 附件只做类型白名单与大小限制，不做图片二次压缩。

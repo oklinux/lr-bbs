@@ -1,0 +1,18 @@
+# 站名与监听
+site_name = 示例社区
+listen = 0.0.0.0:8087
+
+# 数据与前端产物
+db = data/ofm.db
+static = web/dist
+upload = data/uploads
+
+# 组 ID（与 groups 表一致）
+dev_group = 1
+editor_group = 2
+
+# 单文件上限（MB）
+max_upload_mb = 32
+
+# RSS 用的外部地址，留空按请求 Host 推
+# base_url = https://example.com

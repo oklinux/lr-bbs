@@ -1,0 +1,76 @@
+let csrf = ''
+
+export function setCsrf(v) { csrf = v || '' }
+export function getCsrf() { return csrf }
+
+async function req(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) }
+  if (opts.body && typeof opts.body !== 'string' && !(opts.body instanceof FormData)) {
+    opts.body = JSON.stringify(opts.body)
+    headers['Content-Type'] = 'application/json'
+  }
+  if (csrf) headers['X-CSRF'] = csrf
+  const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' })
+  const ct = r.headers.get('content-type') || ''
+  const data = ct.includes('json') ? await r.json() : await r.text()
+  if (!r.ok) throw new Error((data && data.error) || '请求失败 ' + r.status)
+  return data
+}
+
+export const api = {
+  me: () => req('/api/auth/me'),
+  login: (username, password) => req('/api/auth/login', { method: 'POST', body: { username, password } }),
+  register: (username, email, password) => req('/api/auth/register', { method: 'POST', body: { username, email, password } }),
+  logout: () => req('/api/auth/logout', { method: 'POST', body: {} }),
+
+  categories: (type) => req('/api/categories' + (type ? '?type=' + type : '')),
+  list: (params) => req('/api/content?' + new URLSearchParams(params).toString()),
+  get: (id) => req('/api/content/' + id),
+  page: (type, slug) => req('/api/page?type=' + type + '&slug=' + encodeURIComponent(slug)),
+  create: (body) => req('/api/content', { method: 'POST', body }),
+  update: (id, body) => req('/api/content/' + id, { method: 'PUT', body }),
+  remove: (id) => req('/api/content/' + id, { method: 'DELETE' }),
+
+  replies: (cid) => req('/api/reply?content_id=' + cid),
+  reply: (content_id, body) => req('/api/reply', { method: 'POST', body: { content_id, body } }),
+
+  revisions: (cid) => req('/api/revision?content_id=' + cid),
+  rollback: (content_id, rev_no) => req('/api/revision/rollback', { method: 'POST', body: { content_id, rev_no } }),
+
+  search: (q) => req('/api/search?q=' + encodeURIComponent(q)),
+  stats: () => req('/api/stats'),
+  upload: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return req('/api/upload', { method: 'POST', body: fd })
+  },
+  feedUrl: '/api/feed'
+}
+
+export function plain(text, n = 90) {
+  if (!text) return ''
+  let t = String(text)
+    .replace(/\r/g, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~>]/g, '')
+    .replace(/\[\/?[a-z]+[^\]]*\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return t.length > n ? t.slice(0, n) + '…' : t
+}
+
+export function fmtTime(ts) {
+  if (!ts) return ''
+  const d = new Date(ts * 1000)
+  const now = Date.now()
+  const diff = (now - d.getTime()) / 1000
+  if (diff < 60) return '刚刚'
+  if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前'
+  if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前'
+  if (diff < 86400 * 7) return Math.floor(diff / 86400) + ' 天前'
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
