@@ -489,3 +489,160 @@ func (s *Server) handleAdminGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = sql.ErrNoRows
+// ---- 域名 ----
+
+// cleanHost 收一下用户手输的域名：可能贴了 https://、带了路径或端口。
+func cleanHost(v string) string {
+	v = strings.TrimSpace(strings.ToLower(v))
+	for _, p := range []string{"https://", "http://"} {
+		v = strings.TrimPrefix(v, p)
+	}
+	if i := strings.IndexAny(v, "/?#"); i >= 0 {
+		v = v[:i]
+	}
+	return normHost(v)
+}
+
+func validHost(h string) bool {
+	if len(h) < 3 || len(h) > 253 || !strings.Contains(h, ".") {
+		return false
+	}
+	for _, r := range h {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' {
+			continue
+		}
+		return false
+	}
+	return !strings.HasPrefix(h, ".") && !strings.HasSuffix(h, ".") && !strings.Contains(h, "..")
+}
+
+func (s *Server) handleAdminDomains(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	rows, err := s.Store.DB.Query(`SELECT id,host,is_primary,note,created_at FROM domains ORDER BY is_primary DESC, id`)
+	if err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id, prim, created int64
+		var host, note string
+		if rows.Scan(&id, &host, &prim, &note, &created) == nil {
+			items = append(items, map[string]any{"id": id, "host": host, "is_primary": prim == 1,
+				"note": note, "created_at": created})
+		}
+	}
+	_, primary := s.hosts.get()
+	s.ok(w, map[string]any{"items": items, "primary": primary, "tls": s.Cfg.TLSMode})
+}
+
+func (s *Server) handleAdminDomainCreate(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	if !s.checkCSRF(w, r) {
+		return
+	}
+	var req struct {
+		Host      string `json:"host"`
+		Note      string `json:"note"`
+		IsPrimary bool   `json:"is_primary"`
+	}
+	if decode(r, &req) != nil {
+		s.fail(w, 400, "参数错误")
+		return
+	}
+	host := cleanHost(req.Host)
+	if !validHost(host) {
+		s.fail(w, 400, "域名格式不对，只填主机名，例如 bbs.example.com")
+		return
+	}
+	var dup int
+	s.Store.DB.QueryRow(`SELECT count(*) FROM domains WHERE host=?`, host).Scan(&dup)
+	if dup > 0 {
+		s.fail(w, 400, "这个域名已经登记过了")
+		return
+	}
+	// 第一条自动成为主域名，省得加完还得再点一下
+	var total int
+	s.Store.DB.QueryRow(`SELECT count(*) FROM domains`).Scan(&total)
+	prim := 0
+	if req.IsPrimary || total == 0 {
+		s.Store.DB.Exec(`UPDATE domains SET is_primary=0`)
+		prim = 1
+	}
+	res, err := s.Store.DB.Exec(`INSERT INTO domains(host,is_primary,note,created_at) VALUES(?,?,?,?)`,
+		host, prim, strings.TrimSpace(req.Note), time.Now().Unix())
+	if err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	id, _ := res.LastInsertId()
+	s.loadHosts()
+	s.ok(w, map[string]any{"ok": true, "id": id, "host": host, "is_primary": prim == 1})
+}
+
+func (s *Server) handleAdminDomainPrimary(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	if !s.checkCSRF(w, r) {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var host string
+	if err := s.Store.DB.QueryRow(`SELECT host FROM domains WHERE id=?`, id).Scan(&host); err != nil {
+		s.fail(w, 404, "没有这个域名")
+		return
+	}
+	tx, err := s.Store.DB.Begin()
+	if err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	defer tx.Rollback()
+	// 部分唯一索引只允许一条主域名，必须先清再设，否则第二条会撞索引
+	if _, err := tx.Exec(`UPDATE domains SET is_primary=0`); err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	if _, err := tx.Exec(`UPDATE domains SET is_primary=1 WHERE id=?`, id); err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	s.loadHosts()
+	s.ok(w, map[string]any{"ok": true, "primary": host})
+}
+
+// 删主域名时把第二条顶上来，否则跳转没目标、auto 模式签证书也没对象。
+func (s *Server) handleAdminDomainDelete(w http.ResponseWriter, r *http.Request) {
+	if s.requireStaff(w, r) == nil {
+		return
+	}
+	if !s.checkCSRF(w, r) {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var host string
+	var prim int64
+	if err := s.Store.DB.QueryRow(`SELECT host,is_primary FROM domains WHERE id=?`, id).Scan(&host, &prim); err != nil {
+		s.fail(w, 404, "没有这个域名")
+		return
+	}
+	if _, err := s.Store.DB.Exec(`DELETE FROM domains WHERE id=?`, id); err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
+	if prim == 1 {
+		s.Store.DB.Exec(`UPDATE domains SET is_primary=1 WHERE id=(SELECT id FROM domains ORDER BY id LIMIT 1)`)
+	}
+	s.loadHosts()
+	s.ok(w, map[string]any{"ok": true, "deleted": host})
+}

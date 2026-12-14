@@ -23,6 +23,7 @@ type Server struct {
 	Cfg   config.Config
 	Store *store.Store
 	Auth  *auth.Service
+	hosts hostCache
 }
 
 const (
@@ -32,7 +33,9 @@ const (
 )
 
 func New(cfg config.Config, st *store.Store, au *auth.Service) *Server {
-	return &Server{Cfg: cfg, Store: st, Auth: au}
+	s := &Server{Cfg: cfg, Store: st, Auth: au}
+	s.loadHosts()
+	return s
 }
 
 func (s *Server) autoPurge() {
@@ -87,6 +90,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/admin/categories/{id}", s.handleAdminCategoryUpdate)
 	mux.HandleFunc("DELETE /api/admin/categories/{id}", s.handleAdminCategoryDelete)
 	mux.HandleFunc("GET /api/admin/groups", s.handleAdminGroups)
+	mux.HandleFunc("GET /api/admin/domains", s.handleAdminDomains)
+	mux.HandleFunc("POST /api/admin/domains", s.handleAdminDomainCreate)
+	mux.HandleFunc("POST /api/admin/domains/{id}/primary", s.handleAdminDomainPrimary)
+	mux.HandleFunc("DELETE /api/admin/domains/{id}", s.handleAdminDomainDelete)
 
 	mux.HandleFunc("/uploads/", s.serveUploads)
 	mux.HandleFunc("/", s.serveSPA)

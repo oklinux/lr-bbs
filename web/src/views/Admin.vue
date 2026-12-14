@@ -21,6 +21,11 @@ const uq = ref('')
 
 const cats = ref([])
 const groups = ref([])
+const doms = ref([])
+const domPrimary = ref('')
+const domTLS = ref('off')
+const nHost = ref('')
+const nNote = ref('')
 const nType = ref('forum')
 const nName = ref('')
 const nParent = ref(0)
@@ -54,6 +59,32 @@ async function loadUsers() {
 
 async function loadCats() {
   try { const d = await api.adminCategories(); cats.value = d.items || [] } catch (e) { bad(e) }
+}
+
+async function loadDomains() {
+  try {
+    const d = await api.adminDomains()
+    doms.value = d.items || []
+    domPrimary.value = d.primary || ''
+    domTLS.value = d.tls || 'off'
+  } catch (e) { bad(e) }
+}
+
+async function addDomain() {
+  const h = nHost.value.trim()
+  if (!h) return
+  try {
+    await api.adminCreateDomain({ host: h, note: nNote.value.trim() })
+    nHost.value = ''; nNote.value = ''
+    say('已登记域名'); await loadDomains()
+  } catch (e) { bad(e) }
+}
+async function setPrimary(d) {
+  try { await api.adminSetPrimary(d.id); say(d.host + ' 设为主域名'); await loadDomains() } catch (e) { bad(e) }
+}
+async function delDomain(d) {
+  if (!confirm('删除域名 ' + d.host + '？删掉之后用它访问会被 301 到主域名')) return
+  try { await api.adminDeleteDomain(d.id); say('已删除'); await loadDomains() } catch (e) { bad(e) }
 }
 
 // 组列表要在用户页之前就有，否则改组下拉是空的
@@ -102,7 +133,7 @@ function goPage(n) { if (n < 1 || (n - 1) * 30 >= total.value) return; page.valu
 onMounted(async () => {
   if (!ui.user) await refreshMe()
   if (!isStaff.value) return
-  await loadGroups(); await loadOverview(); await loadContent()
+  await loadGroups(); await loadDomains(); await loadOverview(); await loadContent()
 })
 
 function switchTab(t) {
@@ -110,6 +141,7 @@ function switchTab(t) {
   if (t === 'content') loadContent()
   if (t === 'users') { loadGroups(); loadUsers() }
   if (t === 'cats') loadCats()
+  if (t === 'domains') loadDomains()
   if (t === 'overview') loadOverview()
 }
 </script>
@@ -125,6 +157,7 @@ function switchTab(t) {
       <button :class="['chip', tab === 'content' ? 'primary' : '']" @click="switchTab('content')">内容</button>
       <button :class="['chip', tab === 'users' ? 'primary' : '']" @click="switchTab('users')">用户</button>
       <button :class="['chip', tab === 'cats' ? 'primary' : '']" @click="switchTab('cats')">版块</button>
+      <button :class="['chip', tab === 'domains' ? 'primary' : '']" @click="switchTab('domains')">域名</button>
     </div>
 
     <div v-if="msg" class="toast ok">{{ msg }}</div>
@@ -249,6 +282,47 @@ function switchTab(t) {
             </div>
           </div>
           <div class="empty" v-if="!users.length">没有用户</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 域名 -->
+    <div v-if="tab === 'domains'">
+      <div class="card" style="padding: 12px">
+        <div class="row-sub" style="margin: 0 0 8px">
+          当前主域名：<b>{{ domPrimary || '未设置' }}</b>
+          <span class="badge" :class="domTLS === 'off' ? 'warn' : 'ok'">
+            {{ domTLS === 'off' ? 'HTTPS 未开' : 'HTTPS 已开（' + domTLS + '）' }}
+          </span>
+        </div>
+        <div class="toolbar" style="margin: 0">
+          <input class="input" v-model="nHost" placeholder="子域名，例如 m.example.com" @keyup.enter="addDomain" />
+          <input class="input" v-model="nNote" placeholder="备注（可选）" />
+          <button class="btn primary" @click="addDomain">添加</button>
+        </div>
+        <div class="row-sub" style="margin: 8px 0 0">
+          登记过的域名都能访问；没登记的会 301 到主域名。tls=auto 时只给这里登记过的域名签证书。
+        </div>
+      </div>
+      <div class="card" style="margin-top: 12px">
+        <div class="list">
+          <div class="row" v-for="d in doms" :key="d.id">
+            <div class="row-main">
+              <div class="row-title">
+                {{ d.host }}
+                <span class="badge ok" v-if="d.is_primary">主域名</span>
+              </div>
+              <div class="row-sub">
+                <span v-if="d.note">{{ d.note }}</span>
+                <span>{{ new Date(d.created_at * 1000).toLocaleDateString() }}</span>
+              </div>
+              <div class="toolbar" style="margin: 8px 0 0">
+                <button class="btn" v-if="!d.is_primary" @click="setPrimary(d)">设为主域名</button>
+                <button class="btn danger" @click="delDomain(d)">删除</button>
+              </div>
+            </div>
+          </div>
+          <div class="empty" v-if="!doms.length">还没有登记域名，站点按 IP 或配置里的 domain 走</div>
         </div>
       </div>
     </div>

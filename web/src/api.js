@@ -58,7 +58,11 @@ export const api = {
   adminCreateCategory: (body) => req('/api/admin/categories', { method: 'POST', body }),
   adminUpdateCategory: (id, body) => req('/api/admin/categories/' + id, { method: 'PUT', body }),
   adminDeleteCategory: (id) => req('/api/admin/categories/' + id, { method: 'DELETE' }),
-  adminGroups: () => req('/api/admin/groups')
+  adminGroups: () => req('/api/admin/groups'),
+  adminDomains: () => req('/api/admin/domains'),
+  adminCreateDomain: (body) => req('/api/admin/domains', { method: 'POST', body }),
+  adminSetPrimary: (id) => req('/api/admin/domains/' + id + '/primary', { method: 'POST', body: {} }),
+  adminDeleteDomain: (id) => req('/api/admin/domains/' + id, { method: 'DELETE' })
 }
 
 export function plain(text, n = 90) {

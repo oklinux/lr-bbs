@@ -4,7 +4,6 @@ import (
 	"compress/gzip"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -36,19 +35,21 @@ func (s *Server) Run() error {
 		return http.ListenAndServeTLS(s.Cfg.ListenTLS, s.Cfg.TLSCert, s.Cfg.TLSKey, h)
 
 	case "auto":
-		if s.Cfg.Domain == "" {
-			return fmt.Errorf("tls=auto 需要先配 domain（证书要按域名签）")
+		hosts, primary := s.hosts.get()
+		if len(hosts) == 0 {
+			return fmt.Errorf("tls=auto 需要先在后台登记域名（或配 ofm.conf 的 domain）")
 		}
 		m := &autocert.Manager{
 			Prompt:     autocert.AcceptTOS,
 			Cache:      autocert.DirCache("data/certs"),
-			HostPolicy: autocert.HostWhitelist(s.Cfg.Domain),
+			// 只给后台登记过的域名签证书，免得别人把域名解析过来白嫖 Let's Encrypt 配额
+			HostPolicy: s.hostPolicy,
 			Email:      s.Cfg.TLSEmail,
 		}
 		// 80 端口同时干两件事：应答 ACME http-01 校验、把普通访问跳到 https
 		go s.servePlain(s.Cfg.Listen, m.HTTPHandler(s.redirectHandler()))
 		log.Printf("HTTPS 监听 %s，证书自动签发（%s），明文 %s 做校验与跳转",
-			s.Cfg.ListenTLS, s.Cfg.Domain, s.Cfg.Listen)
+			s.Cfg.ListenTLS, primary, s.Cfg.Listen)
 		srv := &http.Server{
 			Addr:              s.Cfg.ListenTLS,
 			Handler:           h,
@@ -72,9 +73,9 @@ func (s *Server) servePlain(addr string, h http.Handler) {
 // redirectHandler 只处理「没走 TLS」的请求：一律跳到 https。
 // /api/health 放行，否则监控和探活会被 301 带走。
 func (s *Server) redirectHandler() http.Handler {
-	host := s.Cfg.Domain
+	_, host := s.hosts.get()
 	if host == "" {
-		host = ""
+		host = normHost(s.Cfg.Domain)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/health" {
@@ -86,28 +87,6 @@ func (s *Server) redirectHandler() http.Handler {
 			return
 		}
 		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusMovedPermanently)
-	})
-}
-
-// canonicalHost 把非规范域名 301 到 domain。开着 TLS 时才启用，否则明文用 IP 访问会被跳走。
-func (s *Server) canonicalHost(next http.Handler) http.Handler {
-	if s.Cfg.Domain == "" || s.Cfg.TLSMode == "" || s.Cfg.TLSMode == "off" {
-		return next
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/health" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		host := r.Host
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
-		if !strings.EqualFold(host, s.Cfg.Domain) {
-			http.Redirect(w, r, "https://"+s.Cfg.Domain+r.URL.RequestURI(), http.StatusMovedPermanently)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }
 
