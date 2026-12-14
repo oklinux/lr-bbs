@@ -319,7 +319,7 @@ function switchTab(t) {
           <span class="badge warn" v-if="mailInfo.unverified">待验证 {{ mailInfo.unverified }} 人</span>
         </div>
         <div class="row-sub" style="margin-bottom: 10px">
-          <span>{{ mailInfo.host || '未配置服务器' }}<template v-if="mailInfo.port">:{{ mailInfo.port }}</template></span>
+          <span>{{ mailInfo.host ? mailInfo.host + ':' + mailInfo.port : '未配置服务器' }}</span>
           <span>{{ mailInfo.security }}</span>
           <span>{{ mailInfo.from || '未配置发件人' }}</span>
           <span v-if="mailInfo.has_pass">已设口令</span>
