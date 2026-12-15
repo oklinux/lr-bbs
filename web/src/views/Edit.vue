@@ -17,6 +17,8 @@ const cat = ref(0)
 const cats = ref([])
 const status = ref('published')
 const busy = ref(false)
+const uploading = ref(false)
+const fileInput = ref(null)
 const msg = ref('')
 const err = ref('')
 const needLogin = ref(false)
@@ -26,6 +28,49 @@ const tips = {
   forum: '支持 [b] [i] [url] [img] [quote] [code] [list][*] 这些 BBCode',
   blog: 'Markdown：## 小标题、- 列表、**粗体**、```代码```',
   wiki: 'wikitext：== 标题 ==、\'\'\'粗体\'\'\'、[[页面|显示文字]]、* 列表'
+}
+
+// pickFile 打开系统选文件框；选完直接上传并插到正文里。
+// 三种正文格式各插各的标记：forum 用 [img]，blog 用 markdown，wiki 用 [[File:]]。
+function pickFile() {
+  if (fileInput.value) fileInput.value.click()
+}
+
+async function onFile(e) {
+  const f = e.target.files && e.target.files[0]
+  if (!f) return
+  uploading.value = true
+  msg.value = ''
+  try {
+    const d = await api.upload(f)
+    const isImg = /^image\//.test(f.type)
+    let snippet
+    if (isImg) {
+      if (type.value === 'forum') snippet = '[img]' + d.url + '[/img]'
+      else if (type.value === 'blog') snippet = '![' + f.name + '](' + d.url + ')'
+      else snippet = '[[File:' + d.url.split('/').pop() + '|' + f.name + ']]'
+    } else {
+      if (type.value === 'forum') snippet = '[url=' + d.url + ']' + f.name + '[/url]'
+      else if (type.value === 'blog') snippet = '[' + f.name + '](' + d.url + ')'
+      else snippet = '[[File:' + d.url.split('/').pop() + '|' + f.name + ']]'
+    }
+    const ta = document.getElementById('f-body')
+    if (ta) {
+      const at = ta.selectionStart || body.value.length
+      const before = body.value.slice(0, at)
+      const after = body.value.slice(at)
+      const pad = before && !before.endsWith('\n') ? '\n' : ''
+      body.value = before + pad + snippet + '\n' + after
+    } else {
+      body.value = body.value + '\n' + snippet + '\n'
+    }
+    msg.value = '已插入：' + d.url
+  } catch (err) {
+    msg.value = '上传失败：' + err.message
+  } finally {
+    uploading.value = false
+    e.target.value = ''
+  }
 }
 
 async function load() {
@@ -134,6 +179,12 @@ onMounted(load)
       <div class="field">
         <label class="label">正文</label>
         <textarea id="f-body" v-model="body" class="textarea" :placeholder="tips[type]"></textarea>
+        <div class="toolbar" style="margin: 8px 0 0">
+          <button class="btn" :disabled="uploading" @click="pickFile">{{ uploading ? '上传中…' : '插入图片 / 附件' }}</button>
+          <span class="row-sub">png jpg gif webp pdf zip txt md，最大 32MB</span>
+        </div>
+        <input ref="fileInput" id="f-file" type="file" style="display: none"
+               accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.zip,.txt,.md" @change="onFile" />
       </div>
 
       <div class="field">

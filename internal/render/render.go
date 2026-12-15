@@ -101,10 +101,13 @@ func BBCode(s string) string {
 }
 
 var (
-	reH1      = regexp.MustCompile(`(?m)^=\s*([^=]+?)\s*=\s*$`)
-	reH3      = regexp.MustCompile(`(?m)^===\s*(.+?)\s*===\s*$`)
-	reH2      = regexp.MustCompile(`(?m)^==\s*(.+?)\s*==\s*$`)
-	reWikiLn  = regexp.MustCompile(`(?is)\[\[([^\]\|]+)(?:\|([^\]]+))?\]\]`)
+	reH1     = regexp.MustCompile(`(?m)^=\s*([^=]+?)\s*=\s*$`)
+	reH3     = regexp.MustCompile(`(?m)^===\s*(.+?)\s*===\s*$`)
+	reH2     = regexp.MustCompile(`(?m)^==\s*(.+?)\s*==\s*$`)
+	reWikiLn = regexp.MustCompile(`(?is)\[\[([^\]\|]+)(?:\|([^\]]+))?\]\]`)
+	// [[File:xxx.png]] / [[文件:xxx.png|说明]]：附件图片。MediaWiki 的老写法，
+	// 导入的页面里就有，现在也能直接写。
+	reWkFile  = regexp.MustCompile(`(?is)\[\[\s*(?:file|image|文件|图片)\s*:\s*([^\]\|]+?)\s*(?:\|\s*([^\]]*))?\]\]`)
 	reWkBold  = regexp.MustCompile(`(?is)'''(.+?)'''`)
 	reWkItal  = regexp.MustCompile(`(?is)''(.+?)''`)
 	reWkCode  = regexp.MustCompile("(?s)`([^`]+)`")
@@ -144,6 +147,14 @@ func WikiText(s string) string {
 	s = reH3.ReplaceAllString(s, "<h3>$1</h3>")
 	s = reH2.ReplaceAllString(s, "<h2>$1</h2>")
 	s = reH1.ReplaceAllString(s, "<h1>$1</h1>")
+	s = reWkFile.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reWkFile.FindStringSubmatch(m)
+		src := strings.TrimSpace(sub[1])
+		if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
+			src = "/uploads/" + src
+		}
+		return `<img class="post-image" src="` + src + `" alt="` + strings.TrimSpace(sub[2]) + `" loading="lazy">`
+	})
 	s = reWikiLn.ReplaceAllStringFunc(s, func(m string) string {
 		sub := reWikiLn.FindStringSubmatch(m)
 		target := strings.TrimSpace(sub[1])
