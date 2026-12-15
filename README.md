@@ -67,6 +67,39 @@ sudo dnf install dist/lr-bbs-0.1.0-1.*.rpm
 
 装完 `systemctl status lr-bbs`，日志在 `journalctl -u lr-bbs`。想改监听端口、开 HTTPS、配 SMTP，都在 `/etc/lr-bbs/lr-bbs.conf` 里改，改完 `systemctl restart lr-bbs`。
 
+## 备份
+
+两档：周一份、月一份，目录里永远只有两个 `.tgz`——新包直接覆盖旧的同名文件，不堆历史。
+
+```bash
+./bin/lr-bbs backup            # 立刻做一份周备份
+./bin/lr-bbs backup monthly    # 立刻做一份月备份
+./bin/lr-bbs backup status     # 看两个包的生成时间和是否到期
+```
+
+`serve` 在跑就自动轮，每小时检查一次：周包距上次满 7 天就重做，月包跨了自然月就重做。所以不需要额外的 cron 或 systemd timer。不想要就把配置里 `backup` 设成 `off`。
+
+包名固定 `lr-bbs-weekly.tgz` / `lr-bbs-monthly.tgz`，目录由 `backup_dir` 决定，打包安装后是 `/var/backups/lr-bbs`，就地跑默认落在库文件旁边的 `backup/`。权限 600。
+
+包里三样东西：
+
+- `db/lr-bbs.db`：用 `VACUUM INTO` 做的一致快照，不是直接拷文件。WAL 模式下直接拷会漏掉 `-wal` 里还没合并的页，恢复出来可能是坏库。
+- `uploads/`：附件原样打包。
+- `config/` + `BACKUP-INFO`：配置文件和时间戳、站点名。文件名里不带时间，看时间要开包或 `backup status`。
+
+写盘顺序是先写 `.part` 再 `rename`，中途失败不会把上一份好的备份毁掉。生成成功后会扫一遍目录，把除这两个名字以外的 `.tgz` 全删掉——以前手工留的旧包也一并清掉，只删 `.tgz`，别的文件不碰。
+
+恢复是手工三步（不提供 `restore` 子命令，避免一条命令误覆盖生产库）：
+
+```bash
+systemctl stop lr-bbs
+tar xzf /var/backups/lr-bbs/lr-bbs-weekly.tgz -C /tmp/restore
+install -o lr-bbs -g lr-bbs -m 644 /tmp/restore/db/lr-bbs.db /var/lib/lr-bbs/lr-bbs.db
+rm -f /var/lib/lr-bbs/lr-bbs.db-wal /var/lib/lr-bbs/lr-bbs.db-shm   # 老 WAL 必须清掉
+rsync -a /tmp/restore/uploads/ /home/lr-bbs/data/
+systemctl start lr-bbs
+```
+
 ## systemd
 
 程序自己会写 unit，不需要手抄模板——工作目录、二进制路径、库和附件的可写目录都按现场算：

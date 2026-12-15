@@ -26,7 +26,7 @@ PrivateTmp=true
 StateDirectory=lr-bbs
 StateDirectoryMode=0750
 # 附件在 /home/lr-bbs/data：ProtectHome 会把这个目录藏起来，所以不开
-ReadWritePaths=/var/lib/lr-bbs /home/lr-bbs
+ReadWritePaths=/var/lib/lr-bbs /home/lr-bbs /var/backups/lr-bbs
 LimitNOFILE=65535
 
 [Install]

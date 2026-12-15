@@ -30,6 +30,11 @@ lr-bbs \- 论坛 / 博客 / Wiki 三合一站点
 .B status
 看状态。
 .TP
+.B backup
+.RI [ weekly | monthly | status ]
+立刻做一份备份，或看现有两份的状态。周包与月包各一个，
+新包覆盖旧包，目录里不会出现第三份 .tgz。
+.TP
 .B migrate
 只跑数据库迁移。
 .TP
@@ -50,6 +55,9 @@ lr-bbs \- 论坛 / 博客 / Wiki 三合一站点
 .TP
 .I /home/lr-bbs/data
 上传附件。
+.TP
+.I /var/backups/lr-bbs/
+周、月两份备份（.tgz），固定只有两个。
 .TP
 .I /usr/share/lr-bbs/dist/
 前端产物。

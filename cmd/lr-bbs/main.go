@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"lr-bbs/internal/auth"
+	"lr-bbs/internal/backup"
 	"lr-bbs/internal/config"
 	"lr-bbs/internal/httpapi"
 	"lr-bbs/internal/importer"
@@ -21,18 +22,20 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: lr-bbs <serve|admin|service|migrate|rebuild|import> [参数]")
+		fmt.Println("用法: lr-bbs <serve|admin|service|backup|migrate|rebuild|import> [参数]")
 		fmt.Println("  service 见 lr-bbs service help（安装/卸载 systemd 服务）")
 		os.Exit(2)
 	}
-	cfg := loadConfig()
+	cfg, confPath := loadConfig()
 	switch os.Args[1] {
 	case "serve":
-		serve(cfg)
+		serve(cfg, confPath)
 	case "admin":
 		admin(cfg)
 	case "service":
 		serviceCmd(cfg, os.Args[2:])
+	case "backup":
+		backupCmd(cfg, confPath, os.Args[2:])
 	case "migrate":
 		st, err := store.Open(cfg.DB)
 		if err != nil {
@@ -80,7 +83,7 @@ func main() {
 // loadConfig 依次找 LRBBS_CONF、当前目录的 lr-bbs.conf、/etc/lr-bbs/lr-bbs.conf。
 // 打包安装后配置在 /etc 下，二进制在 /usr/sbin，谁也不该假设"配置文件就在脚边"；
 // 就地跑（开发、临时目录）时当前目录那份优先，方便改完直接起。
-func loadConfig() config.Config {
+func loadConfig() (config.Config, string) {
 	path := findConfig()
 	if path == "" {
 		fmt.Fprintln(os.Stderr, "提示：没找到 lr-bbs.conf（当前目录与 /etc/lr-bbs 都没有），用内置默认值（listen 0.0.0.0:8087，库 data/lr-bbs.db）")
@@ -89,7 +92,7 @@ func loadConfig() config.Config {
 	if err != nil {
 		log.Fatalf("读取配置失败: %v", err)
 	}
-	return cfg
+	return cfg, path
 }
 
 func findConfig() string {
@@ -104,7 +107,7 @@ func findConfig() string {
 	return ""
 }
 
-func serve(cfg config.Config) {
+func serve(cfg config.Config, confPath string) {
 	st, err := store.Open(cfg.DB)
 	if err != nil {
 		log.Fatalf("打开数据库失败: %v", err)
@@ -132,6 +135,19 @@ func serve(cfg config.Config) {
 	}
 
 	os.MkdirAll(cfg.Upload, 0o755)
+
+	// 周/月备份：每小时看一眼该不该备，目录里永远只留两个 .tgz
+	stopBackup := make(chan struct{})
+	if cfg.BackupOn != 0 {
+		go backup.Schedule(st.DB, backup.Options{
+			DBPath:    cfg.DB,
+			UploadDir: cfg.Upload,
+			ConfPath:  confPath,
+			Dir:       backupDir(cfg),
+			SiteName:  cfg.SiteName,
+		}, time.Hour, log.Printf, stopBackup)
+	}
+
 	srv := httpapi.New(cfg, st, au)
 	// 端口真起来了才报 ready（systemd 的 Type=notify 就等这一句）；
 	// 同一时刻起看门狗心跳，unit 里没配 WatchdogSec 时它自己就是空转。
@@ -141,6 +157,7 @@ func serve(cfg config.Config) {
 	}); err != nil {
 		log.Fatal(err)
 	}
+	close(stopBackup)
 }
 
 func loadOrCreateKey(path string) ([]byte, error) {

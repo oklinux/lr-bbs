@@ -21,6 +21,8 @@ type Config struct {
 	TLSKey       string
 	TLSEmail     string
 	CertDir      string
+	BackupDir    string
+	BackupOn     int64
 	MailMode     string
 	MailHost     string
 	MailPort     int64
@@ -61,6 +63,8 @@ func Default() Config {
 		RequireAct:   0,
 		SessionKey:   "data/session.key",
 		CertDir:      "",
+		BackupDir:    "",
+		BackupOn:     1,
 		DevGroup:     1,
 		EditorGroup:  2,
 		MaxUploadMB:  32,
@@ -120,6 +124,10 @@ func Load(path string) (Config, error) {
 			c.TLSEmail = v
 		case "cert_dir":
 			c.CertDir = v
+		case "backup_dir":
+			c.BackupDir = v
+		case "backup":
+			c.BackupOn = boolInt(v)
 		case "mail_mode":
 			c.MailMode = strings.ToLower(v)
 		case "mail_host":
@@ -167,6 +175,8 @@ func applyEnv(c *Config) {
 		"LRBBS_TLS_KEY":            "tls_key",
 		"LRBBS_TLS_EMAIL":          "tls_email",
 		"LRBBS_CERT_DIR":           "cert_dir",
+		"LRBBS_BACKUP_DIR":         "backup_dir",
+		"LRBBS_BACKUP":             "backup",
 		"LRBBS_MAIL_MODE":          "mail_mode",
 		"LRBBS_MAIL_HOST":          "mail_host",
 		"LRBBS_MAIL_PORT":          "mail_port",
@@ -217,6 +227,10 @@ func applyEnv(c *Config) {
 			c.TLSEmail = v
 		case "cert_dir":
 			c.CertDir = v
+		case "backup_dir":
+			c.BackupDir = v
+		case "backup":
+			c.BackupOn = boolInt(v)
 		case "mail_mode":
 			c.MailMode = strings.ToLower(v)
 		case "mail_host":
@@ -244,5 +258,15 @@ func applyEnv(c *Config) {
 			scheme = "http"
 		}
 		c.BaseURL = scheme + "://" + c.Domain
+	}
+}
+
+// boolInt 把 on/off、true/false、1/0 都认，写配置时不用记到底要哪个词。
+func boolInt(v string) int64 {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "on", "true", "yes", "1":
+		return 1
+	default:
+		return 0
 	}
 }

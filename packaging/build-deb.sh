@@ -23,6 +23,7 @@ install -Dm644 README.md                     "$ROOT/usr/share/doc/lr-bbs/README.
 mkdir -p "$ROOT/var/lib/lr-bbs" "$ROOT/DEBIAN"
 # 附件目录：家目录下的 data
 install -d -m 0750 "$ROOT/home/lr-bbs/data"
+install -d -m 0750 "$ROOT/var/backups/lr-bbs"
 
 cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: lr-bbs
@@ -47,9 +48,9 @@ getent passwd lr-bbs >/dev/null || adduser --system --ingroup lr-bbs \
   --home /home/lr-bbs --no-create-home --disabled-login --gecos lr-bbs lr-bbs
 # 家目录指到附件所在位置，老安装也一并纠正
 usermod -d /home/lr-bbs lr-bbs 2>/dev/null || true
-mkdir -p /home/lr-bbs/data
-chown -R lr-bbs:lr-bbs /var/lib/lr-bbs /home/lr-bbs
-chmod 750 /var/lib/lr-bbs /home/lr-bbs /home/lr-bbs/data
+mkdir -p /home/lr-bbs/data /var/backups/lr-bbs
+chown -R lr-bbs:lr-bbs /var/lib/lr-bbs /home/lr-bbs /var/backups/lr-bbs
+chmod 750 /var/lib/lr-bbs /home/lr-bbs /home/lr-bbs/data /var/backups/lr-bbs
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true
   systemctl enable lr-bbs.service || true
