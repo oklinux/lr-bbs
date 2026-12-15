@@ -45,12 +45,13 @@ cp lr-bbs.conf.example lr-bbs.conf   # 按需改
 |---|---|
 | 可执行文件 | `/usr/sbin/lr-bbs` |
 | 配置 | `/etc/lr-bbs/lr-bbs.conf`（conffile，升级不覆盖） |
-| 数据库 / 附件 / 会话密钥 / 证书缓存 | `/var/lib/lr-bbs/` |
+| 数据库 / 会话密钥 / 证书缓存 | `/var/lib/lr-bbs/` |
+| 上传附件 | `/home/lr-bbs/data` |
 | 前端产物 | `/usr/share/lr-bbs/dist/` |
 | systemd unit | `/usr/lib/systemd/system/lr-bbs.service` |
 | man | `/usr/share/man/man8/lr-bbs.8` |
 
-服务用名为 `lr-bbs` 的系统用户跑（`/sbin/nologin`、home 指向 `/var/lib/lr-bbs`），要直接监听 80/443 所以 unit 里给了 `CAP_NET_BIND_SERVICE`；`StateDirectory=lr-bbs` 让 systemd 自己把数据目录建好并授权。
+服务用名为 `lr-bbs` 的系统用户跑（`/sbin/nologin`、home 指向 `/home/lr-bbs`），要直接监听 80/443 所以 unit 里给了 `CAP_NET_BIND_SERVICE`；`StateDirectory=lr-bbs` 让 systemd 自己把 `/var/lib/lr-bbs` 建好并授权。附件放在 `/home/lr-bbs/data`，所以 unit 里不开 `ProtectHome`（开了那个目录会被藏起来），改成显式 `ReadWritePaths=/var/lib/lr-bbs /home/lr-bbs`。
 
 ```bash
 # Debian / Ubuntu（产物在 dist/）

@@ -35,17 +35,18 @@ cp -a web/dist %{buildroot}%{_datadir}/lr-bbs/dist
 install -Dm644 %{SOURCE1} %{buildroot}%{_unitdir}/lr-bbs.service
 install -Dm644 %{SOURCE2} %{buildroot}%{_sysconfdir}/lr-bbs/lr-bbs.conf
 install -Dm644 %{SOURCE3} %{buildroot}%{_mandir}/man8/lr-bbs.8
-mkdir -p %{buildroot}%{_localstatedir}/lib/lr-bbs/uploads
+mkdir -p %{buildroot}%{_localstatedir}/lib/lr-bbs
+mkdir -p %{buildroot}/home/lr-bbs/data
 
 %pre
 getent group lr-bbs >/dev/null || groupadd -r lr-bbs
-getent passwd lr-bbs >/dev/null || useradd -r -g lr-bbs -d /var/lib/lr-bbs -s /sbin/nologin -c "lr-bbs" lr-bbs
+getent passwd lr-bbs >/dev/null || useradd -r -g lr-bbs -d /home/lr-bbs -s /sbin/nologin -c "lr-bbs" lr-bbs
 exit 0
 
 %post
 %systemd_post lr-bbs.service
-install -d -o lr-bbs -g lr-bbs -m 0750 /var/lib/lr-bbs /var/lib/lr-bbs/uploads
-chown -R lr-bbs:lr-bbs /var/lib/lr-bbs 2>/dev/null || true
+install -d -o lr-bbs -g lr-bbs -m 0750 /var/lib/lr-bbs /home/lr-bbs /home/lr-bbs/data
+chown -R lr-bbs:lr-bbs /var/lib/lr-bbs /home/lr-bbs 2>/dev/null || true
 
 %preun
 %systemd_preun lr-bbs.service
@@ -60,4 +61,5 @@ chown -R lr-bbs:lr-bbs /var/lib/lr-bbs 2>/dev/null || true
 %{_unitdir}/lr-bbs.service
 %{_mandir}/man8/lr-bbs.8*
 %dir %attr(0750,lr-bbs,lr-bbs) %{_localstatedir}/lib/lr-bbs
-%dir %attr(0750,lr-bbs,lr-bbs) %{_localstatedir}/lib/lr-bbs/uploads
+%dir %attr(0750,lr-bbs,lr-bbs) /home/lr-bbs
+%dir %attr(0750,lr-bbs,lr-bbs) /home/lr-bbs/data

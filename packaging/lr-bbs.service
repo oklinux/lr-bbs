@@ -22,11 +22,11 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=full
-ProtectHome=true
 PrivateTmp=true
 StateDirectory=lr-bbs
 StateDirectoryMode=0750
-ReadWritePaths=/var/lib/lr-bbs
+# 附件在 /home/lr-bbs/data：ProtectHome 会把这个目录藏起来，所以不开
+ReadWritePaths=/var/lib/lr-bbs /home/lr-bbs
 LimitNOFILE=65535
 
 [Install]
