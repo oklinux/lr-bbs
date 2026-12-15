@@ -12,13 +12,15 @@ import (
 	"ofm/internal/config"
 	"ofm/internal/httpapi"
 	"ofm/internal/importer"
+	"ofm/internal/mail"
 	"ofm/internal/model"
 	"ofm/internal/store"
+	"ofm/internal/tui"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: ofm <serve|migrate|rebuild|import> [参数]")
+		fmt.Println("用法: ofm <serve|admin|migrate|rebuild|import> [参数]")
 		os.Exit(2)
 	}
 	cfg, err := config.Load("ofm.conf")
@@ -28,6 +30,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		serve(cfg)
+	case "admin":
+		admin(cfg)
 	case "migrate":
 		st, err := store.Open(cfg.DB)
 		if err != nil {
@@ -57,7 +61,7 @@ func main() {
 		st, err := store.Open(cfg.DB)
 		if err != nil {
 			log.Fatal(err)
-			}
+		}
 		if _, err := st.Migrate(); err != nil {
 			log.Fatal(err)
 		}
@@ -202,4 +206,39 @@ func bootstrapDemo(st *store.Store) error {
 	}
 	st.RevisionCreate(w2.ID, adminID, w2.Body, "wikitext", "创建")
 	return nil
+}
+
+// admin 是命令行交互式后台，直接连库，不依赖 web 进程是否在跑。
+// 布局学 nano（底部常驻快捷键行），窗口切换学 tmux（编号 + Tab）。
+func admin(cfg config.Config) {
+	st, err := store.Open(cfg.DB)
+	if err != nil {
+		log.Fatalf("打开数据库失败: %v", err)
+	}
+	defer st.Close()
+	if _, err := st.Migrate(); err != nil {
+		log.Fatalf("迁移失败: %v", err)
+	}
+	// 空库直接进后台会卡在登录（还没有任何账号），所以这里把种子账号一起建上
+	if err := st.Seed(); err != nil {
+		log.Fatalf("初始化失败: %v", err)
+	}
+	key, err := loadOrCreateKey(cfg.SessionKey)
+	if err != nil {
+		log.Fatalf("会话密钥不可用: %v", err)
+	}
+	au := &auth.Service{DB: st.DB, Key: key, DevGroup: cfg.DevGroup, EditorGroup: cfg.EditorGroup,
+		SessionTTL: 30 * 24 * time.Hour}
+	if err := bootstrapAccounts(st, au); err != nil {
+		log.Fatalf("建账号失败: %v", err)
+	}
+	mc := mail.Config{
+		Mode: cfg.MailMode, Host: cfg.MailHost, Port: int(cfg.MailPort),
+		User: cfg.MailUser, Pass: cfg.MailPass, From: cfg.MailFrom,
+		FromName: cfg.MailFromName, Security: cfg.MailSecurity, RequireAct: cfg.RequireAct == 1,
+	}
+	if err := tui.Run(st, au, cfg, mc); err != nil {
+		fmt.Fprintln(os.Stderr, "后台管理退出:", err)
+		os.Exit(1)
+	}
 }

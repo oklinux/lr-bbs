@@ -27,6 +27,7 @@ cp ofm.conf.example ofm.conf   # 按需改
 其他子命令：
 
 ```bash
+./bin/ofm admin                        # 命令行交互式后台（见下一节）
 ./bin/ofm migrate                      # 只跑迁移
 ./bin/ofm rebuild                      # 按当前渲染规则重算所有正文 HTML
 ./bin/ofm import discuz   data.jsonl   # 从 Discuz 侧导出的 JSONL 导入
@@ -165,6 +166,42 @@ nginx 常干的另外三件事也一并接管了：
 
 服务端每个 `/api/admin/*` 都走 `requireStaff`，判定是 `groups.is_staff`，不写死 uid。两条保护写死在接口里：不能封停自己（否则当场把自己锁在外面），不能把自己降出管理员组。
 
+## 命令行后台（`ofm admin`）
+
+服务器上没有浏览器、或者只想 ssh 上去改点东西时用这个：
+
+```sh
+ofm admin
+```
+
+直接在终端里跑，必须是真的 TTY（管道、`docker run` 不带 `-t`、systemd 里跑都不行，会明确报错退出）。启动后先用 staff 账号登录，口令不回显；登录成功后进主界面。
+
+**它直接连数据库**，不经过 HTTP，所以 web 进程挂了一样能管理。SQLite 是 WAL 模式，两边同时读写没问题（写会排队，`busy_timeout` 5 秒）。唯一要注意的是域名：web 进程里有域名缓存，在命令行改完要重启 `ofm` 服务才生效，界面上也写了这一句。
+
+界面参考了两个东西：
+
+- 布局学 **nano**：正文占满屏幕，倒数第二行是状态/提示，最后一行永远是快捷键提示。屏幕太窄时先丢快捷键的描述、保留键名，再窄就只留 `^G 帮助` 和 `^X 退出`，不至于退不出去
+- 分页学 **tmux**：六个窗口按编号切，主体再垂直切成左右两栏，标题贴在边框上
+
+| 窗口 | 键 | 能做什么 |
+|---|---|---|
+| 概览 | — | 总量、待审、回复、用户数；按类型拆开发布/待审/草稿；下半屏是待审队列 |
+| 内容 | `a` `p` `o` `t` `D` | 通过 / 转待审 / 下架 / 置顶 / 彻底删除；`f` 切类型、`s` 切状态、`/` 搜标题 |
+| 用户 | `b` `v` `w` | 封停解封 / 标记邮箱已验证 / 改组；`/` 搜用户名与邮箱 |
+| 版块 | `n` `e` `d` `t` | 新建 / 改名 / 删除 / 切新建时的类型 |
+| 域名 | `n` `m` `d` | 新增 / 设为主域名 / 删除 |
+| 邮件 | `t` `r` | 发测试信 / 刷新记录 |
+
+通用：`1`–`6` 或 `Tab` 切窗口，`↑↓` 或 `j k` 移动，`PgUp PgDn` 翻页，`g G` 首末行，`^S` 全部重读，`^L` 重画，`^G` 帮助，`^X` 退出。
+
+几条行为值得知道：
+
+- 危险操作（彻底删除、封停、删版块、删域名）一律二次确认，按 `y` 才算数
+- 封停会顺手删掉该用户的会话；`b` 在已封停的人身上是解封
+- 「不能封停自己」「不能把自己降出管理员组」两条保护在命令行里同样生效
+- 空库第一次跑 `ofm admin` 会自动建表并建好种子账号，不会卡在「没有账号可登录」
+- 全程 raw 模式，退出、按 `^X`、`kill`、收到 `SIGTERM` 都会还原终端（备用屏、光标、termios 三样）；只有 `kill -9` 救不回来，那种情况执行一次 `reset` 即可
+
 ## 正文格式
 
 | 类型 | format | 语法 |
@@ -222,13 +259,14 @@ ofm import mediawiki mediawiki.jsonl
 ## 目录
 
 ```
-cmd/ofm/          入口（serve / migrate / rebuild / import）
+cmd/ofm/          入口（serve / admin / migrate / rebuild / import）
 internal/httpapi  路由表、中间件、JSON、各入口 handler
 internal/model    Content / Reply / Revision / User / Group / Category
 internal/store    database/sql、手写 SQL、migration（go:embed）
 internal/auth     PBKDF2 口令、会话、组判定
 internal/render   BBCode / Markdown / wikitext → HTML
 internal/importer Discuz 与 MediaWiki 的 JSONL 导入
+internal/tui      命令行后台：终端 raw 模式、字符矩阵渲染、六个窗口
 internal/store/migrations  000001 建八表与 FTS5
 tools/            源库导出脚本（discuz_export.py / mediawiki_export.py）
 web/              Vue 3 + Vite；shoot.mjs 手机视口截图，e2e.mjs 端到端用例
