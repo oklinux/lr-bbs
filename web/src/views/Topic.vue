@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, fmtTime } from '../api'
+import { insertInto } from '../insert'
+import Stickers from '../components/Stickers.vue'
 import { ui } from '../state'
 
 const route = useRoute()
@@ -11,6 +13,9 @@ const err = ref('')
 const replyBody = ref('')
 const busy = ref(false)
 const msg = ref('')
+const uploading = ref(false)
+const fileInput = ref(null)
+const zoom = ref('')
 
 const canReply = computed(() => !!ui.user)
 const isAuthor = computed(() => c.value && ui.user && c.value.author_id === ui.user.id)
@@ -23,6 +28,43 @@ async function load() {
     replies.value = d.replies || []
   } catch (e) {
     err.value = e.message
+  }
+}
+
+function onSticker(e) {
+  insertInto(document.getElementById('f-reply'), e)
+}
+
+function pickFile() {
+  if (fileInput.value) fileInput.value.click()
+}
+
+// 回复里发图：斗图就是这么怼的，插入 [img] 标记，后端按 BBCode 渲染
+async function onFile(e) {
+  const f = e.target.files && e.target.files[0]
+  if (!f) return
+  uploading.value = true
+  msg.value = ''
+  try {
+    const d = await api.upload(f)
+    const isImg = /^image\//.test(f.type)
+    const snippet = isImg ? '[img]' + d.url + '[/img]' : '[url=' + d.url + ']' + f.name + '[/url]'
+    const ta = document.getElementById('f-reply')
+    const pad = ta && ta.value && !ta.value.endsWith('\n') ? '\n' : ''
+    insertInto(ta, pad + snippet + '\n')
+  } catch (err) {
+    msg.value = '上传失败：' + err.message
+  } finally {
+    uploading.value = false
+    e.target.value = ''
+  }
+}
+
+// 点正文或楼层的图片就全屏看大图，再点关掉
+function onProseClick(e) {
+  const t = e.target
+  if (t && t.tagName === 'IMG' && t.classList.contains('post-image')) {
+    zoom.value = t.getAttribute('src')
   }
 }
 
@@ -76,13 +118,13 @@ onMounted(load)
       </div>
 
       <div class="card" style="padding: 14px">
-        <div class="prose" v-html="c.body_html"></div>
+        <div class="prose" v-html="c.body_html" @click="onProseClick"></div>
       </div>
 
       <div class="section-head">
         <h2>全部楼层（{{ replies.length }}）</h2>
       </div>
-      <div class="card">
+      <div class="card" @click="onProseClick">
         <div v-for="r in replies" :key="r.id" class="floor">
           <div class="avatar">{{ (r.author || '匿').slice(0, 1) }}</div>
           <div class="floor-body">
@@ -102,12 +144,37 @@ onMounted(load)
         <textarea id="f-reply" v-model="replyBody" class="textarea" style="min-height: 110px" placeholder="说点什么……支持 [b]、[code]、[quote]"></textarea>
         <div class="toolbar" style="margin: 10px 0 0">
           <button id="f-reply-submit" class="btn primary" :disabled="busy" @click="submit">发表回复</button>
+          <button class="btn" :disabled="uploading" @click="pickFile">{{ uploading ? '上传中…' : '发图' }}</button>
+          <Stickers @pick="onSticker" />
           <span class="row-sub">{{ msg }}</span>
+          <input ref="fileInput" id="f-reply-file" type="file" style="display: none"
+                 accept=".png,.jpg,.jpeg,.gif,.webp" @change="onFile" />
         </div>
       </div>
       <div v-else class="card empty">
         <router-link to="/login" style="color: var(--accent)">登录</router-link> 后可回复
       </div>
     </template>
+    <div v-if="zoom" class="lightbox" @click="zoom = ''">
+      <img :src="zoom" alt="" />
+    </div>
   </div>
 </template>
+
+<style scoped>
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.86);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+}
+</style>

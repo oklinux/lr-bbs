@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import { insertInto } from '../insert'
+import Stickers from '../components/Stickers.vue'
 import { canWrite, ready, ui } from '../state'
 
 const route = useRoute()
@@ -33,6 +35,10 @@ const tips = {
 
 // pickFile 打开系统选文件框；选完直接上传并插到正文里。
 // 三种正文格式各插各的标记：forum 用 [img]，blog 用 markdown，wiki 用 [[File:]]。
+function onSticker(e) {
+  insertInto(document.getElementById('f-body'), e)
+}
+
 function pickFile() {
   if (fileInput.value) fileInput.value.click()
 }
@@ -56,15 +62,8 @@ async function onFile(e) {
       else snippet = '[[File:' + d.url.split('/').pop() + '|' + f.name + ']]'
     }
     const ta = document.getElementById('f-body')
-    if (ta) {
-      const at = ta.selectionStart || body.value.length
-      const before = body.value.slice(0, at)
-      const after = body.value.slice(at)
-      const pad = before && !before.endsWith('\n') ? '\n' : ''
-      body.value = before + pad + snippet + '\n' + after
-    } else {
-      body.value = body.value + '\n' + snippet + '\n'
-    }
+    const pad = ta && ta.value && !ta.value.endsWith('\n') ? '\n' : ''
+    insertInto(ta, pad + snippet + '\n')
     msg.value = '已插入：' + d.url
   } catch (err) {
     msg.value = '上传失败：' + err.message
@@ -189,6 +188,7 @@ onMounted(async () => {
         <textarea id="f-body" v-model="body" class="textarea" :placeholder="tips[type]"></textarea>
         <div class="toolbar" style="margin: 8px 0 0">
           <button class="btn" :disabled="uploading" @click="pickFile">{{ uploading ? '上传中…' : '插入图片 / 附件' }}</button>
+          <Stickers @pick="onSticker" />
           <span class="row-sub">png jpg gif webp pdf zip txt md，最大 {{ maxMB }}MB</span>
         </div>
         <input ref="fileInput" id="f-file" type="file" style="display: none"
