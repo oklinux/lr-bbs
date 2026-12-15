@@ -191,6 +191,7 @@ func (p *contentPane) purge(a *App) {
 		for _, q := range []string{
 			`DELETE FROM reply WHERE content_id=?`,
 			`DELETE FROM revision WHERE content_id=?`,
+			`DELETE FROM content_fts WHERE rowid=?`,
 			`DELETE FROM content WHERE id=?`,
 		} {
 			if _, err := tx.Exec(q, r.ID); err != nil {

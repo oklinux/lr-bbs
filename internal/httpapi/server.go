@@ -46,7 +46,10 @@ func New(cfg config.Config, st *store.Store, au *auth.Service) *Server {
 	return s
 }
 
+// autoPurge 每 6 小时清一次过期会话；启动时先清一遍，
+// 不然刚重启完那几小时里历史会话还挂在表里。
 func (s *Server) autoPurge() {
+	s.Store.DB.Exec(`DELETE FROM sessions WHERE expires_at<?`, time.Now().Unix())
 	t := time.NewTicker(6 * time.Hour)
 	for range t.C {
 		s.Store.DB.Exec(`DELETE FROM sessions WHERE expires_at<?`, time.Now().Unix())
