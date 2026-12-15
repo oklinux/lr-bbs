@@ -2,11 +2,15 @@ package httpapi
 
 import (
 	"database/sql"
+	"fmt"
+	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"lr-bbs/internal/attach"
 	"lr-bbs/internal/model"
 	"lr-bbs/internal/render"
 )
@@ -230,9 +234,17 @@ func (s *Server) handleAdminContentPurge(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	// 这个帖子的附件记录一并清掉，提交后再把 data/<id>/ 整目录删掉
+	if _, err := tx.Exec(`DELETE FROM attachments WHERE path LIKE ?`, fmt.Sprintf("%d/%%", id)); err != nil {
+		s.fail(w, 500, err.Error())
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		s.fail(w, 500, err.Error())
 		return
+	}
+	if err := os.RemoveAll(attach.Dir(s.Cfg.Upload, id)); err != nil {
+		log.Printf("清附件目录失败 id=%d: %v", id, err)
 	}
 	s.ok(w, map[string]any{"ok": true, "purged": id})
 }

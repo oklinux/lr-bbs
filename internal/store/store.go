@@ -298,6 +298,21 @@ func (s *Store) ContentUpdate(c *model.Content) error {
 	return nil
 }
 
+// UpdateBody 只换正文，顺带重算 HTML 与检索索引。
+// 附件从 tmp 搬进帖子目录后地址会变，需要用这个把正文改过来。
+func (s *Store) UpdateBody(id int64, body string) error {
+	var typ, title string
+	if err := s.DB.QueryRow(`SELECT type,title FROM content WHERE id=?`, id).Scan(&typ, &title); err != nil {
+		return err
+	}
+	html := render.ToHTML(body, defaultFormat(typ), typ)
+	if _, err := s.DB.Exec(`UPDATE content SET body=?, body_html=?, updated_at=? WHERE id=?`, body, html, time.Now().Unix(), id); err != nil {
+		return err
+	}
+	s.reindex(id, title, body)
+	return nil
+}
+
 func (s *Store) ContentDelete(id int64) error {
 	_, err := s.DB.Exec(`UPDATE content SET status='deleted', updated_at=? WHERE id=?`, time.Now().Unix(), id)
 	return err

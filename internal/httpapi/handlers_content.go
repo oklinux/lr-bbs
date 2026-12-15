@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"lr-bbs/internal/attach"
 	"lr-bbs/internal/model"
 	"lr-bbs/internal/render"
 )
@@ -174,8 +176,21 @@ func (s *Server) handleContentCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusInternalServerError, "写入失败: "+err.Error())
 		return
 	}
+	// 正文里的附件可能还是发帖前传的 tmp 文件，现在有 ID 了，搬进该帖目录
+	if body, moved, err := attach.Move(s.Cfg.Upload, c.ID, c.Body); err != nil {
+		log.Printf("附件归位失败 id=%d: %v", c.ID, err)
+	} else if body != c.Body {
+		if err := s.Store.UpdateBody(c.ID, body); err != nil {
+			log.Printf("改正文附件路径失败 id=%d: %v", c.ID, err)
+		}
+		c.Body = body
+		for _, name := range moved {
+			s.Store.DB.Exec(`UPDATE attachments SET path=? WHERE path=?`,
+				strconv.FormatInt(c.ID, 10)+"/"+name, attach.TmpDir+"/"+name)
+		}
+	}
 	if req.Type == "wiki" {
-		s.Store.RevisionCreate(c.ID, u.ID, req.Body, c.Format, "创建")
+		s.Store.RevisionCreate(c.ID, u.ID, c.Body, c.Format, "创建")
 	}
 	s.Store.DB.Exec(`UPDATE categories SET post_count=post_count+1 WHERE id=?`, req.CategoryID)
 	s.ok(w, map[string]any{"id": c.ID, "slug": c.Slug})
@@ -245,6 +260,15 @@ func (s *Server) handleContentUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.IsPinned {
 		c.IsPinned = true
+	}
+	if body, moved, err := attach.Move(s.Cfg.Upload, c.ID, c.Body); err != nil {
+		log.Printf("附件归位失败 id=%d: %v", c.ID, err)
+	} else if body != c.Body {
+		c.Body = body
+		for _, name := range moved {
+			s.Store.DB.Exec(`UPDATE attachments SET path=? WHERE path=?`,
+				strconv.FormatInt(c.ID, 10)+"/"+name, attach.TmpDir+"/"+name)
+		}
 	}
 	if err := s.Store.ContentUpdate(c); err != nil {
 		s.fail(w, http.StatusInternalServerError, "保存失败")
@@ -329,7 +353,17 @@ func (s *Server) handleReplyCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, "主题已删除")
 		return
 	}
-	if err := s.Store.ReplyCreate(&model.Reply{ContentID: req.ContentID, Body: req.Body, AuthorID: u.ID}, c.Type); err != nil {
+	body := req.Body
+	if nb, moved, err := attach.Move(s.Cfg.Upload, req.ContentID, body); err != nil {
+		log.Printf("回复附件归位失败 id=%d: %v", req.ContentID, err)
+	} else if nb != body {
+		body = nb
+		for _, name := range moved {
+			s.Store.DB.Exec(`UPDATE attachments SET path=? WHERE path=?`,
+				strconv.FormatInt(req.ContentID, 10)+"/"+name, attach.TmpDir+"/"+name)
+		}
+	}
+	if err := s.Store.ReplyCreate(&model.Reply{ContentID: req.ContentID, Body: body, AuthorID: u.ID}, c.Type); err != nil {
 		s.fail(w, http.StatusInternalServerError, "回复失败")
 		return
 	}
@@ -516,7 +550,20 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	if err := os.MkdirAll(s.Cfg.Upload, 0o755); err != nil {
+	// cid 有值说明是在已有帖子里补图（编辑或回帖），直接落到该帖目录；
+	// 新建帖子时还没有 ID，先进 tmp，正文落库那一刻再搬。
+	var cid int64
+	if v := strings.TrimSpace(r.FormValue("cid")); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err == nil && n > 0 {
+			var cnt int
+			if err := s.Store.DB.QueryRow(`SELECT count(*) FROM content WHERE id=?`, n).Scan(&cnt); err == nil && cnt > 0 {
+				cid = n
+			}
+		}
+	}
+	dir := attach.Dir(s.Cfg.Upload, cid)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		s.fail(w, http.StatusInternalServerError, "上传目录不可写")
 		return
 	}
@@ -529,7 +576,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	buf := make([]byte, 8)
 	rand.Read(buf)
 	name := hex.EncodeToString(buf) + ext
-	dst, err := os.Create(filepath.Join(s.Cfg.Upload, name))
+	dst, err := os.Create(filepath.Join(dir, name))
 	if err != nil {
 		s.fail(w, http.StatusInternalServerError, "保存失败")
 		return
@@ -540,7 +587,13 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusInternalServerError, "写入失败")
 		return
 	}
+	rel := name
+	if cid > 0 {
+		rel = strconv.FormatInt(cid, 10) + "/" + name
+	} else {
+		rel = attach.TmpDir + "/" + name
+	}
 	s.Store.DB.Exec(`INSERT INTO attachments(name,path,size,mime,uploader,created_at) VALUES(?,?,?,?,?,?)`,
-		hdr.Filename, name, n, hdr.Header.Get("Content-Type"), u.ID, time.Now().Unix())
-	s.ok(w, map[string]any{"url": "/uploads/" + name, "name": hdr.Filename, "size": n})
+		hdr.Filename, rel, n, hdr.Header.Get("Content-Type"), u.ID, time.Now().Unix())
+	s.ok(w, map[string]any{"url": "/uploads/" + rel, "name": hdr.Filename, "size": n})
 }

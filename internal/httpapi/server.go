@@ -16,6 +16,7 @@ import (
 	"lr-bbs/internal/auth"
 	"lr-bbs/internal/config"
 	"lr-bbs/internal/mail"
+	"lr-bbs/internal/attach"
 	"lr-bbs/internal/model"
 	"lr-bbs/internal/store"
 )
@@ -244,14 +245,16 @@ func clientIP(r *http.Request) string {
 
 // ---- 静态文件与 SPA 回退 ----
 
+// serveUploads 只放行三种路径：老数据的裸文件名、tmp/<名>、<帖子ID>/<名>。
+// 目录层数固定，越界和怪字符直接 404，不做 path 拼接猜测。
 func (s *Server) serveUploads(w http.ResponseWriter, r *http.Request) {
-	clean := filepath.Base(strings.TrimPrefix(r.URL.Path, "/uploads/"))
-	if clean == "." || clean == "" {
+	rel := strings.TrimPrefix(r.URL.Path, "/uploads/")
+	if !attach.ValidPath(rel) {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=604800")
-	http.ServeFile(w, r, filepath.Join(s.Cfg.Upload, clean))
+	http.ServeFile(w, r, filepath.Join(s.Cfg.Upload, filepath.FromSlash(rel)))
 }
 
 func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {

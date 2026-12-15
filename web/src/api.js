@@ -43,9 +43,11 @@ export const api = {
 
   search: (q) => req('/api/search?q=' + encodeURIComponent(q)),
   stats: () => req('/api/stats'),
-  upload: (file) => {
+  // cid 有值时后端直接落到该帖目录，没有就先放 tmp，发帖时再归位
+  upload: (file, cid) => {
     const fd = new FormData()
     fd.append('file', file)
+    if (cid) fd.append('cid', String(cid))
     return req('/api/upload', { method: 'POST', body: fd })
   },
   feedUrl: '/api/feed',

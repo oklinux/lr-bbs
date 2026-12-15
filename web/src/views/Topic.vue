@@ -46,7 +46,7 @@ async function onFile(e) {
   uploading.value = true
   msg.value = ''
   try {
-    const d = await api.upload(f)
+    const d = await api.upload(f, route.params.id)
     const isImg = /^image\//.test(f.type)
     const snippet = isImg ? '[img]' + d.url + '[/img]' : '[url=' + d.url + ']' + f.name + '[/url]'
     const ta = document.getElementById('f-reply')

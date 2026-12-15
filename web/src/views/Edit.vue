@@ -49,7 +49,7 @@ async function onFile(e) {
   uploading.value = true
   msg.value = ''
   try {
-    const d = await api.upload(f)
+    const d = await api.upload(f, editId.value)
     const isImg = /^image\//.test(f.type)
     let snippet
     if (isImg) {

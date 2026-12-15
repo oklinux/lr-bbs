@@ -1,8 +1,12 @@
 package tui
 
 import (
+	"fmt"
+	"os"
 	"strings"
 	"time"
+
+	"lr-bbs/internal/attach"
 )
 
 // 内容窗口：左边列表，右边选中项的详情。审核动作全在这一屏里完成。
@@ -199,8 +203,16 @@ func (p *contentPane) purge(a *App) {
 				return
 			}
 		}
+		if _, err := tx.Exec(`DELETE FROM attachments WHERE path LIKE ?`, fmt.Sprintf("%d/%%", r.ID)); err != nil {
+			a.flash("删附件记录失败："+err.Error(), stDanger)
+			return
+		}
 		if err := tx.Commit(); err != nil {
 			a.flash("提交失败："+err.Error(), stDanger)
+			return
+		}
+		if err := os.RemoveAll(attach.Dir(a.Cfg.Upload, r.ID)); err != nil {
+			a.flash("清附件目录失败："+err.Error(), stWarn)
 			return
 		}
 		_ = p.load(a)
