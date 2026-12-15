@@ -33,7 +33,7 @@ Maintainer: oklinux <oklinux@users.noreply.github.com>
 Installed-Size: $(du -sk "$ROOT" | cut -f1)
 Section: web
 Priority: optional
-Depends: adduser
+Depends: adduser, xz-utils
 Homepage: https://github.com/oklinux/lr-bbs
 Description: 论坛 / 博客 / Wiki 三合一站点
  Go 单二进制，SQLite 单文件库，前端 Vue 3 静态产物，
