@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"strings"
 
+	"lr-bbs/internal/auth"
 	"lr-bbs/internal/model"
 )
 
@@ -28,6 +30,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.Auth.Authenticate(strings.TrimSpace(req.Username), req.Password)
 	if err != nil {
+		if errors.Is(err, auth.ErrNoPassword) {
+			s.fail(w, http.StatusForbidden, "这个账号是从旧站导过来的，还没有密码，请用「忘记密码」重置一次再登录")
+			return
+		}
 		s.fail(w, http.StatusUnauthorized, "用户名或密码错误")
 		return
 	}

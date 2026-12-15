@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"time"
+
+	"lr-bbs/internal/auth"
 )
 
 // 用户窗口：改组、封停、手动标记邮箱已验证。
@@ -55,7 +57,7 @@ func (p *userPane) load(a *App) error {
 }
 
 func (p *userPane) hints() []hint {
-	return []hint{{"w", "改组"}, {"b", "封停/解封"}, {"v", "标记已验证"}, {"/", "搜索"}}
+	return []hint{{"w", "改组"}, {"p", "重置密码"}, {"b", "封停/解封"}, {"v", "标记已验证"}, {"/", "搜索"}}
 }
 
 func (p *userPane) cur() *userRow {
@@ -103,6 +105,8 @@ func (p *userPane) key(a *App, k keyEvent) bool {
 			p.verify(a)
 		case 'w':
 			p.changeGroup(a)
+		case 'p':
+			p.resetPassword(a)
 		default:
 			return false
 		}
@@ -144,6 +148,29 @@ func (p *userPane) toggleBan(a *App) {
 		a.Store.DB.Exec(`DELETE FROM sessions WHERE user_id=?`, u.ID)
 		_ = p.load(a)
 		a.flash("已封停："+u.Name, stOK)
+	})
+}
+
+// resetPassword 给指定用户设新密码。导入的旧站账号没有可用密码，
+// 邮件没配的时候这就是唯一能给用户开门的办法。
+func (p *userPane) resetPassword(a *App) {
+	u := p.cur()
+	if u == nil {
+		return
+	}
+	a.prompt("重置密码", "给 "+u.Name+" 设新密码（至少 8 位）", "", true, func(v string) string {
+		v = strings.TrimSpace(v)
+		if len([]rune(v)) < 8 {
+			return "至少 8 位"
+		}
+		hash, salt := auth.HashPassword(v)
+		if _, err := a.Store.DB.Exec(`UPDATE users SET pass_hash=?,salt=? WHERE id=?`, hash, salt, u.ID); err != nil {
+			return "写入失败：" + err.Error()
+		}
+		a.Store.DB.Exec(`DELETE FROM sessions WHERE user_id=?`, u.ID)
+		_ = p.load(a)
+		a.flash("已重置密码："+u.Name, stOK)
+		return ""
 	})
 }
 

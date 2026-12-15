@@ -334,6 +334,33 @@ func (s *Store) reindex(id int64, title, body string) {
 	s.DB.Exec(`INSERT INTO content_fts(rowid,title,body) VALUES(?,?,?)`, id, title, body)
 }
 
+// FastMode 只给批量导入用：关掉每事务的刷盘、放宽 checkpoint 频率、放大页缓存。
+// 中途断了最多丢当前那一批，重跑会被 source 去重跳过，所以这个取舍在导入场景是安全的。
+func (s *Store) FastMode() {
+	for _, q := range []string{
+		`PRAGMA synchronous=OFF`,
+		`PRAGMA wal_autocheckpoint=20000`,
+		`PRAGMA cache_size=-200000`,
+		`PRAGMA temp_store=MEMORY`,
+	} {
+		s.DB.Exec(q)
+	}
+}
+
+// ReindexAll 重灌检索索引：先清空再一次性灌入。
+// 导入时为了速度不逐条写索引（46 万条逐条写会让导入从分钟级变成小时级），
+// 导完跑一次这个，比逐条 DELETE+INSERT 快一个数量级。
+func (s *Store) ReindexAll() (int64, error) {
+	if _, err := s.DB.Exec(`DELETE FROM content_fts`); err != nil {
+		return 0, err
+	}
+	r, err := s.DB.Exec(`INSERT INTO content_fts(rowid,title,body) SELECT id,title,body FROM content`)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
 // RebuildHTML 按当前渲染规则重算所有正文 HTML，改转换器后跑一次即可。
 func (s *Store) RebuildHTML() (int, error) {
 	rows, err := s.DB.Query(`SELECT id,type,body,format FROM content`)

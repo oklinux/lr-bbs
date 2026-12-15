@@ -32,7 +32,8 @@ func usage() {
 	fmt.Println("  backup weekly|monthly|status             手工备份与查看状态")
 	fmt.Println("  migrate            执行数据库迁移（幂等）")
 	fmt.Println("  rebuild            按当前渲染规则重算正文 HTML 与检索索引")
-	fmt.Println("  import <discuz|mediawiki> <file.jsonl>    导入旧站数据")
+	fmt.Println("  reindex            只重灌检索索引（批量导入之后跑一次）")
+	fmt.Println("  import [--fast] <discuz|mediawiki> <file.jsonl>   导入旧站数据（--fast 关刷盘，只用于首次全量）")
 	fmt.Println("  version            打印版本")
 }
 
@@ -76,9 +77,26 @@ func main() {
 		usage()
 	case "version", "-v", "--version":
 		fmt.Printf("lr-bbs %s\n", version)
+	case "reindex":
+		st, err := store.Open(cfg.DB)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer st.Close()
+		n, err := st.ReindexAll()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("已重建检索索引 %d 条\n", n)
 	case "import":
-		if len(os.Args) < 4 {
-			fmt.Println("用法: lr-bbs import <discuz|mediawiki> <file.jsonl>")
+		args := os.Args[2:]
+		fast := false
+		if len(args) > 0 && args[0] == "--fast" {
+			fast = true
+			args = args[1:]
+		}
+		if len(args) < 2 {
+			fmt.Println("用法: lr-bbs import [--fast] <discuz|mediawiki> <file.jsonl>")
 			os.Exit(2)
 		}
 		st, err := store.Open(cfg.DB)
@@ -88,11 +106,18 @@ func main() {
 		if _, err := st.Migrate(); err != nil {
 			log.Fatal(err)
 		}
-		res, err := importer.Run(st, os.Args[2], os.Args[3])
+		batch := 500
+		if fast {
+			st.FastMode()
+			batch = 4000
+		}
+		start := time.Now()
+		res, err := importer.RunBatch(st, args[0], args[1], batch)
 		if err != nil {
 			log.Fatal(err)
 		}
 		fmt.Printf("导入完成: %+v\n", res)
+		fmt.Printf("耗时 %s\n", time.Since(start).Round(time.Second))
 	default:
 		fmt.Fprintf(os.Stderr, "未知子命令: %s\n\n", os.Args[1])
 		usage()

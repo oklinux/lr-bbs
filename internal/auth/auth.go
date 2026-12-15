@@ -129,6 +129,10 @@ func (s *Service) Group(id int64) (*model.Group, error) {
 	return &g, nil
 }
 
+// ErrNoPassword 表示这个账号还没有可用密码（旧站导入的账号就是这种）。
+// 单独给一个错误，登录页才能提示用户去重置，而不是笼统说密码错。
+var ErrNoPassword = errors.New("这个账号还没有设置密码")
+
 func (s *Service) Authenticate(username, password string) (*model.User, error) {
 	var id int64
 	var hash, salt, status string
@@ -136,7 +140,13 @@ func (s *Service) Authenticate(username, password string) (*model.User, error) {
 	if err != nil {
 		return nil, ErrBadCredential
 	}
-	if status != "active" || !VerifyPassword(password, hash, salt) {
+	if status != "active" {
+		return nil, ErrBadCredential
+	}
+	if hash == "" {
+		return nil, ErrNoPassword
+	}
+	if !VerifyPassword(password, hash, salt) {
 		return nil, ErrBadCredential
 	}
 	s.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, time.Now().Unix(), id)

@@ -130,15 +130,27 @@ def query(sql):
     env = dict(os.environ)
     if PASS:
         env["MYSQL_PWD"] = PASS
-    p = subprocess.run(cmd, capture_output=True, env=env, text=True)
+    # 必须收字节再自己 decode：subprocess 的 text=True 会做换行归一化，
+    # 而正文里残留的 CR（老帖子的 \r\n）在 mysql -B 里不会被转义，
+    # 一归一化就把每条记录拆成好几行，后面按 \t 切字段自然对不上。
+    p = subprocess.run(cmd, capture_output=True, env=env)
     if p.returncode != 0:
-        raise SystemExit("查询失败：\n%s" % p.stderr.strip())
+        raise SystemExit("查询失败：\n%s" % p.stderr.decode("utf-8", "replace").strip())
+    out = p.stdout.decode("utf-8", "replace")
     rows = []
-    for line in p.stdout.split("\n"):
+    for line in out.split("\n"):
         if line == "":
             continue
         rows.append([unescape_field(x) for x in line.split("\t")])
     return rows
+
+
+def table_cols(t):
+    """看源表实际有哪些列。Discuz 各版本字段名不一样（父版块 parentid / fup、
+    版块简介有 / 没有），硬写死会在老站上直接报 Unknown column。"""
+    rows = query("SELECT column_name FROM information_schema.columns "
+                 "WHERE table_schema=DATABASE() AND table_name='%s'" % t)
+    return {r[0] for r in rows}
 
 
 def to_int(v):
@@ -174,9 +186,14 @@ def export_forums(fh):
     （实测把「内核与驱动」的父指成了它自己）。所以这里传父版块的名字，
     导入侧按名字找目标分类 id；同时保证父先于子输出，否则父还不存在。
     """
+    cols = table_cols(PREFIX + "forum_forum")
+    parent_col = "parentid" if "parentid" in cols else "fup"
+    desc_expr = "description" if "description" in cols else "''"
+    # 旧站没有 type 列的也算版块；有 type 的只取 forum/sub，跳过 group（只是分组壳，不是版块）
+    type_filter = "AND type<>'group' " if "type" in cols else ""
     rows = query(
-        "SELECT fid, name, description, parentid, displayorder FROM %sforum_forum "
-        "WHERE status=1" % PREFIX)
+        "SELECT fid, name, %s, %s, displayorder FROM %sforum_forum "
+        "WHERE status=1 %s" % (desc_expr, parent_col, PREFIX, type_filter))
     names = {to_int(r[0]): clean_title(r[1]) for r in rows}
 
     pending = list(rows)
@@ -200,10 +217,13 @@ def export_forums(fh):
             bump("版块名为空跳过")
             continue
         pid = to_int(pid)
+        # 目标站按"板块平铺"运营：父级只作为备注留着，导入侧不据此建层级，
+        # 否则旧站那些分组壳会变成一层永远没人点的空分类。
         parent_name = names.get(pid, "") if pid and pid != to_int(fid) else ""
         emit(fh, {"kind": "forum", "id": to_int(fid), "name": name,
                   "description": clean_title(desc),
-                  "parent_id": pid, "parent_name": parent_name,
+                  "parent_id": 0, "parent_name": "",
+                  "upstream_parent": parent_name,
                   "displayorder": to_int(order)})
         bump("forum")
     print("  版块 %d（其中二级 %d）" % (
@@ -293,14 +313,22 @@ def export_articles(fh):
     last = 0
     while True:
         rows = query(
-            "SELECT a.aid, a.title, a.username, a.dateline, c.content "
+            "SELECT a.aid, a.title, a.username, a.dateline "
             "FROM %sportal_article_title a "
-            "LEFT JOIN %sportal_article_content c ON c.aid = a.aid AND c.pageorder = 1 "
             "WHERE a.aid > %d ORDER BY a.aid LIMIT %d"
-            % (PREFIX, PREFIX, last, BATCH))
+            % (PREFIX, last, BATCH))
         if not rows:
             break
-        for aid, title, user, dl, content in rows:
+        # 一篇文章可以有多页，只取 pageorder=1 会把后半截丢掉
+        aids = [to_int(r[0]) for r in rows]
+        pages = {}
+        for aid, po, cont in query(
+                "SELECT aid, pageorder, content FROM %sportal_article_content "
+                "WHERE aid IN (%s) ORDER BY aid, pageorder"
+                % (PREFIX, ",".join(str(a) for a in aids))):
+            pages.setdefault(to_int(aid), []).append(cont or "")
+        for aid, title, user, dl in rows:
+            content = "\n\n".join(x for x in pages.get(to_int(aid), []) if x.strip())
             last = max(last, to_int(aid))
             title = clean_title(title)
             if not title:
