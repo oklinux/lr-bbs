@@ -258,6 +258,12 @@ func (s *Server) serveUploads(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
+	// 打错的接口路径不能回落到 index.html：客户端拿到 200 加一坨 HTML，
+	// 排查时看到的是「接口返回了页面」，比 404 难查得多。
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		s.fail(w, http.StatusNotFound, "没有这个接口")
+		return
+	}
 	if r.URL.Path == "/favicon.ico" {
 		http.NotFound(w, r)
 		return

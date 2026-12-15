@@ -20,10 +20,25 @@ import (
 	"lr-bbs/internal/tui"
 )
 
+// version 由构建时 -ldflags "-X main.version=..." 覆盖，源码里留个默认值。
+var version = "0.1.0"
+
+func usage() {
+	fmt.Printf("lr-bbs %s —— 论坛、博客、Wiki 三合一\n\n", version)
+	fmt.Println("用法: lr-bbs <子命令> [参数]")
+	fmt.Println("  serve              启动站点（systemd 下由单元启动，前台运行）")
+	fmt.Println("  admin              命令行交互式后台（nano/tmux 风格）")
+	fmt.Println("  service install|uninstall|print|status   管理 systemd 单元")
+	fmt.Println("  backup weekly|monthly|status             手工备份与查看状态")
+	fmt.Println("  migrate            执行数据库迁移（幂等）")
+	fmt.Println("  rebuild            按当前渲染规则重算正文 HTML 与检索索引")
+	fmt.Println("  import <discuz|mediawiki> <file.jsonl>    导入旧站数据")
+	fmt.Println("  version            打印版本")
+}
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: lr-bbs <serve|admin|service|backup|migrate|rebuild|import> [参数]")
-		fmt.Println("  service 见 lr-bbs service help（安装/卸载 systemd 服务）")
+		usage()
 		os.Exit(2)
 	}
 	cfg, confPath := loadConfig()
@@ -57,6 +72,10 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Printf("重新渲染 %d 条正文\n", n)
+	case "help", "-h", "--help":
+		usage()
+	case "version", "-v", "--version":
+		fmt.Printf("lr-bbs %s\n", version)
 	case "import":
 		if len(os.Args) < 4 {
 			fmt.Println("用法: lr-bbs import <discuz|mediawiki> <file.jsonl>")
@@ -75,7 +94,8 @@ func main() {
 		}
 		fmt.Printf("导入完成: %+v\n", res)
 	default:
-		fmt.Println("未知子命令:", os.Args[1])
+		fmt.Fprintf(os.Stderr, "未知子命令: %s\n\n", os.Args[1])
+		usage()
 		os.Exit(2)
 	}
 }

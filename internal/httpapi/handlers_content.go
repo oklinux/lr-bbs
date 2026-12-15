@@ -60,6 +60,26 @@ func (s *Server) handleContentList(w http.ResponseWriter, r *http.Request) {
 	s.ok(w, map[string]any{"items": list, "total": total, "page": page, "size": size})
 }
 
+// canSeeStatus 判断这份内容能不能给当前访问者看。
+// 已删、草稿、待审只有作者本人和 staff 能翻，别人一律当不存在，
+// 否则软删或草稿挂了外链就能被直接读到。
+func (s *Server) canSeeStatus(r *http.Request, c *model.Content) bool {
+	if c.Status == "" || c.Status == "published" {
+		return true
+	}
+	u := s.currentUser(r)
+	if u == nil {
+		return false
+	}
+	if u.ID == c.AuthorID {
+		return true
+	}
+	if g, err := s.Auth.Group(u.GroupID); err == nil && g != nil && g.IsStaff {
+		return true
+	}
+	return false
+}
+
 func (s *Server) handleContentGet(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -68,6 +88,10 @@ func (s *Server) handleContentGet(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := s.Store.ContentGet(id)
 	if err != nil {
+		s.fail(w, http.StatusNotFound, "内容不存在")
+		return
+	}
+	if !s.canSeeStatus(r, c) {
 		s.fail(w, http.StatusNotFound, "内容不存在")
 		return
 	}
@@ -84,6 +108,10 @@ func (s *Server) handlePageBySlug(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := s.Store.ContentBySlug(typ, slug)
 	if err != nil {
+		s.fail(w, http.StatusNotFound, "内容不存在")
+		return
+	}
+	if !s.canSeeStatus(r, c) {
 		s.fail(w, http.StatusNotFound, "内容不存在")
 		return
 	}

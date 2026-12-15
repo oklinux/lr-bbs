@@ -113,6 +113,12 @@ func (s *Server) canonicalHost(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// IP 直连和后台接口一律放行：登记了一个还没解析的域名当主域名时，
+		// 如果连 IP 也 301 过去，整站和后台会一起锁死，只能上机器改库。
+		if net.ParseIP(strings.Trim(h, "[]")) != nil || strings.HasPrefix(r.URL.Path, "/api/admin/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		for _, x := range hosts {
 			if x == h {
 				next.ServeHTTP(w, r)
