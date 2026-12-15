@@ -82,6 +82,9 @@ func Create(db *sql.DB, o Options) (string, error) {
 	}
 
 	final := filepath.Join(o.Dir, FileName(o.Kind))
+	// 备份包写好后会被 chattr +i 钉住（防误删、防被改），写之前先解开，
+	// 否则 rename 覆盖一个 immutable 文件会直接 EPERM。
+	unlockImmutable(final)
 	part := final + ".part"
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -101,6 +104,7 @@ func Create(db *sql.DB, o Options) (string, error) {
 		os.Remove(part)
 		return "", err
 	}
+	lockImmutable(final)
 	// 附件只在周档更新：6.1G，每次重打一到两分钟，没必要月月再来一遍
 	if o.Kind == KindWeekly {
 		if err := createFilesTar(o); err != nil {
@@ -118,6 +122,7 @@ func createFilesTar(o Options) error {
 		return nil // 没有旧站附件就当没这回事
 	}
 	final := filepath.Join(o.Dir, FilesName())
+	unlockImmutable(final)
 	part := final + ".part"
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -173,8 +178,15 @@ func createFilesTar(o Options) error {
 		os.Remove(part)
 		return err
 	}
+	lockImmutable(final)
 	return nil
 }
+
+// lockImmutable / unlockImmutable 用 chattr 给备份包加/去 i 属性：加了以后
+// root 也删不掉、改不了，只有先 chattr -i 才能动。容器里要 CAP_LINUX_IMMUTABLE
+// （systemd 单元里已经给了）；没有权限时静默跳过，备份本身照常工作。
+func lockImmutable(p string)   { exec.Command("chattr", "+i", p).Run() }
+func unlockImmutable(p string) { exec.Command("chattr", "-i", p).Run() }
 
 // lockDir 用一个 O_EXCL 文件当互斥锁。锁文件超过两小时视为上次进程被杀留下的，
 // 直接接管，不然一次异常退出会让后面所有备份都跑不起来。
@@ -330,6 +342,7 @@ func prune(dir, keep string) error {
 		if p == keep || p == keepWeekly || p == keepMonthly || p == keepFiles {
 			continue
 		}
+		unlockImmutable(p) // 上一代包可能被 +i 钉着，不解锁删不掉
 		os.Remove(p)
 	}
 	return nil
