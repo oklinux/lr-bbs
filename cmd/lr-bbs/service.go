@@ -185,8 +185,8 @@ func writablePaths(cfg config.Config, workdir string) []string {
 			out = append(out, filepath.Dir(p))
 		}
 	}
-	if cfg.TLSMode == "auto" {
-		out = append(out, filepath.Join(workdir, "data", "certs"))
+	if cfg.TLSMode == "auto" && cfg.CertDir != "" {
+		out = append(out, abs(cfg.CertDir))
 	}
 	return out
 }

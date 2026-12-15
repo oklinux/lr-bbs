@@ -20,6 +20,7 @@ type Config struct {
 	TLSCert      string
 	TLSKey       string
 	TLSEmail     string
+	CertDir      string
 	MailMode     string
 	MailHost     string
 	MailPort     int64
@@ -59,6 +60,7 @@ func Default() Config {
 		MailSecurity: "starttls",
 		RequireAct:   0,
 		SessionKey:   "data/session.key",
+		CertDir:      "",
 		DevGroup:     1,
 		EditorGroup:  2,
 		MaxUploadMB:  32,
@@ -67,6 +69,10 @@ func Default() Config {
 
 func Load(path string) (Config, error) {
 	c := Default()
+	if path == "" {
+		applyEnv(&c)
+		return c, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -112,6 +118,8 @@ func Load(path string) (Config, error) {
 			c.TLSKey = v
 		case "tls_email":
 			c.TLSEmail = v
+		case "cert_dir":
+			c.CertDir = v
 		case "mail_mode":
 			c.MailMode = strings.ToLower(v)
 		case "mail_host":
@@ -158,6 +166,7 @@ func applyEnv(c *Config) {
 		"LRBBS_TLS_CERT":           "tls_cert",
 		"LRBBS_TLS_KEY":            "tls_key",
 		"LRBBS_TLS_EMAIL":          "tls_email",
+		"LRBBS_CERT_DIR":           "cert_dir",
 		"LRBBS_MAIL_MODE":          "mail_mode",
 		"LRBBS_MAIL_HOST":          "mail_host",
 		"LRBBS_MAIL_PORT":          "mail_port",
@@ -206,6 +215,8 @@ func applyEnv(c *Config) {
 			c.TLSKey = v
 		case "tls_email":
 			c.TLSEmail = v
+		case "cert_dir":
+			c.CertDir = v
 		case "mail_mode":
 			c.MailMode = strings.ToLower(v)
 		case "mail_host":

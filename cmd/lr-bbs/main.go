@@ -77,18 +77,31 @@ func main() {
 	}
 }
 
-// loadConfig 只读当前目录的 lr-bbs.conf。
-// 文件不存在时不算错（首次部署可以先跑起来再写配置），但要在终端上讲一句，
-// 不然有人会对着 8087 端口发愣，以为自己的配置没生效。
+// loadConfig 依次找 LRBBS_CONF、当前目录的 lr-bbs.conf、/etc/lr-bbs/lr-bbs.conf。
+// 打包安装后配置在 /etc 下，二进制在 /usr/sbin，谁也不该假设"配置文件就在脚边"；
+// 就地跑（开发、临时目录）时当前目录那份优先，方便改完直接起。
 func loadConfig() config.Config {
-	if _, err := os.Stat("lr-bbs.conf"); os.IsNotExist(err) {
-		fmt.Fprintln(os.Stderr, "提示：当前目录没有 lr-bbs.conf，用内置默认值（listen 0.0.0.0:8087，库 data/lr-bbs.db）")
+	path := findConfig()
+	if path == "" {
+		fmt.Fprintln(os.Stderr, "提示：没找到 lr-bbs.conf（当前目录与 /etc/lr-bbs 都没有），用内置默认值（listen 0.0.0.0:8087，库 data/lr-bbs.db）")
 	}
-	cfg, err := config.Load("lr-bbs.conf")
+	cfg, err := config.Load(path)
 	if err != nil {
 		log.Fatalf("读取配置失败: %v", err)
 	}
 	return cfg
+}
+
+func findConfig() string {
+	if p := os.Getenv("LRBBS_CONF"); p != "" {
+		return p
+	}
+	for _, p := range []string{"lr-bbs.conf", "/etc/lr-bbs/lr-bbs.conf"} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 func serve(cfg config.Config) {

@@ -22,6 +22,8 @@ cp lr-bbs.conf.example lr-bbs.conf   # 按需改
 ./bin/lr-bbs serve
 ```
 
+配置文件按顺序找：`$LRBBS_CONF` → 当前目录 `lr-bbs.conf` → `/etc/lr-bbs/lr-bbs.conf`。就地跑就用当前目录那份；装成包之后用 `/etc` 那份。
+
 默认监听 `0.0.0.0:8087`，手机和电脑用同一个地址打开即可（页面按移动优先布局，底部固定导航）。
 
 其他子命令：
@@ -34,6 +36,35 @@ cp lr-bbs.conf.example lr-bbs.conf   # 按需改
 ./bin/lr-bbs import discuz   data.jsonl   # 从 Discuz 侧导出的 JSONL 导入
 ./bin/lr-bbs import mediawiki data.jsonl  # 从 MediaWiki 侧导出的 JSONL 导入
 ```
+
+## 安装（deb / rpm）
+
+装成系统包后按 FHS 走，不走"程序目录里什么都塞一份"那套：
+
+| 内容 | 位置 |
+|---|---|
+| 可执行文件 | `/usr/sbin/lr-bbs` |
+| 配置 | `/etc/lr-bbs/lr-bbs.conf`（conffile，升级不覆盖） |
+| 数据库 / 附件 / 会话密钥 / 证书缓存 | `/var/lib/lr-bbs/` |
+| 前端产物 | `/usr/share/lr-bbs/dist/` |
+| systemd unit | `/usr/lib/systemd/system/lr-bbs.service` |
+| man | `/usr/share/man/man8/lr-bbs.8` |
+
+服务用名为 `lr-bbs` 的系统用户跑（`/sbin/nologin`、home 指向 `/var/lib/lr-bbs`），要直接监听 80/443 所以 unit 里给了 `CAP_NET_BIND_SERVICE`；`StateDirectory=lr-bbs` 让 systemd 自己把数据目录建好并授权。
+
+```bash
+# Debian / Ubuntu（产物在 dist/）
+packaging/build-deb.sh 0.1.0
+sudo dpkg -i dist/lr-bbs_0.1.0_amd64.deb
+
+# RHEL / Rocky（需要 rpm-build）
+packaging/build-rpm.sh 0.1.0
+sudo dnf install dist/lr-bbs-0.1.0-1.*.rpm
+```
+
+两个脚本都要求前端已经 `npm run build` 过——包里带的是 `web/dist` 的产物，不现场编译 Node。deb 用 `dpkg-deb` 直接组包，不依赖 debhelper。
+
+装完 `systemctl status lr-bbs`，日志在 `journalctl -u lr-bbs`。想改监听端口、开 HTTPS、配 SMTP，都在 `/etc/lr-bbs/lr-bbs.conf` 里改，改完 `systemctl restart lr-bbs`。
 
 ## systemd
 
@@ -295,6 +326,7 @@ internal/importer  Discuz 与 MediaWiki 的 JSONL 导入
 internal/tui       命令行后台：终端 raw 模式、字符矩阵渲染、六个窗口
 internal/systemd   sd_notify（READY/STOPPING/WATCHDOG）与 unit 生成
 internal/store/migrations  000001 建八表与 FTS5
+packaging/         deb / rpm 打包：unit、安装态配置、man、两个构建脚本
 tools/             源库导出脚本（discuz_export.py / mediawiki_export.py）
 web/               Vue 3 + Vite；shoot.mjs 手机视口截图，e2e.mjs 端到端用例
 ```

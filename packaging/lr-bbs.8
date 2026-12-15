@@ -1,0 +1,67 @@
+.TH LR-BBS 8 "2026-12" "lr-bbs" "系统管理"
+.SH NAME
+lr-bbs \- 论坛 / 博客 / Wiki 三合一站点
+.SH SYNOPSIS
+.B lr-bbs
+.I 子命令
+.RI [ 参数 ]
+.SH 描述
+单二进制，SQLite 单文件库，前端为静态产物，由进程直接托管。
+不需要 nginx、不需要 Redis；静态文件、gzip、缓存头、HTTPS 跳转都在进程里。
+.SH 子命令
+.TP
+.B serve
+起服务。按
+.I /etc/lr-bbs/lr-bbs.conf
+（或
+.BR LRBBS_CONF
+指定的文件）里的 tls 模式监听。
+.TP
+.B admin
+命令行交互式后台，直接开终端界面改内容、用户、板块、域名、发信配置。
+.TP
+.B service
+.B print
+只打印 unit；
+.B install
+写入 systemd 并启用；
+.B uninstall
+撤销；
+.B status
+看状态。
+.TP
+.B migrate
+只跑数据库迁移。
+.TP
+.B rebuild
+按当前渲染规则重算所有正文 HTML。
+.TP
+.B import
+.IB discuz | mediawiki
+.I 文件.jsonl
+从旧站导出的 JSONL 导入。
+.SH 文件
+.TP
+.I /etc/lr-bbs/lr-bbs.conf
+配置。
+.TP
+.I /var/lib/lr-bbs/
+库、附件、会话密钥、证书缓存。
+.TP
+.I /usr/share/lr-bbs/dist/
+前端产物。
+.SH 环境变量
+前缀
+.BR LRBBS_ ，
+如
+.BR LRBBS_LISTEN 、
+.BR LRBBS_DB 。
+.B LRBBS_CONF
+指定配置文件路径，优先于默认位置。
+.SH 退出状态
+0 正常；
+1 启动或运行失败；
+2 用法错误。
+.SH 参见
+.BR systemctl (1),
+.BR journalctl (1)

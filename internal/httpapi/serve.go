@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -20,9 +21,10 @@ import (
 )
 
 // Run 按 tls 配置起服务。三种模式：
-//   off   —— 明文，直接监听 listen（默认，前面什么都没有）
-//   file  —— 自备证书，listen 只做跳转，listen_tls 上 HTTPS
-//   auto  —— 进程内找 Let's Encrypt 签证书，落盘 data/certs，监听 80 上顺便应答 ACME 校验
+//
+//	off   —— 明文，直接监听 listen（默认，前面什么都没有）
+//	file  —— 自备证书，listen 只做跳转，listen_tls 上 HTTPS
+//	auto  —— 进程内找 Let's Encrypt 签证书，落盘 data/certs，监听 80 上顺便应答 ACME 校验
 //
 // 三种都不需要 nginx：静态文件、压缩、缓存头、跳转全在进程里。
 //
@@ -71,8 +73,8 @@ func (s *Server) Run(onReady func()) error {
 			return fmt.Errorf("tls=auto 需要先在后台登记域名（或配 lr-bbs.conf 的 domain）")
 		}
 		m := &autocert.Manager{
-			Prompt:     autocert.AcceptTOS,
-			Cache:      autocert.DirCache("data/certs"),
+			Prompt: autocert.AcceptTOS,
+			Cache:  autocert.DirCache(s.certDir()),
 			// 只给后台登记过的域名签证书，免得别人把域名解析过来白嫖 Let's Encrypt 配额
 			HostPolicy: s.hostPolicy,
 			Email:      s.Cfg.TLSEmail,
@@ -137,7 +139,6 @@ func (s *Server) Run(onReady func()) error {
 		return nil
 	}
 }
-
 
 // redirectHandler 只处理「没走 TLS」的请求：一律跳到 https。
 // /api/health 放行，否则监控和探活会被 301 带走。
@@ -238,4 +239,13 @@ func gzipMW(next http.Handler) http.Handler {
 		defer gw.Close()
 		next.ServeHTTP(gw, r)
 	})
+}
+
+// certDir 是 Let's Encrypt 证书的落盘目录：配置了就用配置的，
+// 没配就放在库文件旁边（同一份可变数据目录，备份时一起走）。
+func (s *Server) certDir() string {
+	if s.Cfg.CertDir != "" {
+		return s.Cfg.CertDir
+	}
+	return filepath.Join(filepath.Dir(s.Cfg.DB), "certs")
 }

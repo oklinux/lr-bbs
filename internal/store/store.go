@@ -353,8 +353,8 @@ func (s *Store) RebuildHTML() (int, error) {
 	}
 	defer rrows.Close()
 	type pair struct {
-		id         int64
-		body, typ  string
+		id        int64
+		body, typ string
 	}
 	var reps []pair
 	for rrows.Next() {
