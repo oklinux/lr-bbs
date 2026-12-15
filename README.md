@@ -295,6 +295,8 @@ lr-bbs admin
 
 ## 正文格式
 
+发文页正文框下面有「插入图片 / 附件」：选完立即上传，并按当前入口自动插入对应标记（论坛 `[img]`、博客 `![名](url)`、Wiki `[[File:文件名|说明]]`），不用手工复制链接。允许 png jpg gif webp pdf zip txt md，单文件上限 `max_upload_mb`（默认 32MB），落在 `upload` 目录。
+
 | 类型 | format | 语法 |
 |---|---|---|
 | forum | `bbcode` | `[b] [i] [u] [s] [url] [img] [quote] [code=lang] [list][*]` |

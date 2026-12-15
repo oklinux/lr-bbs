@@ -219,7 +219,7 @@ func (s *Server) handleContentUpdate(w http.ResponseWriter, r *http.Request) {
 	if !(u.ID == c.AuthorID || (g != nil && g.IsStaff) || s.Auth.CanWrite(u, c.Type)) {
 		s.fail(w, http.StatusForbidden, "没有修改权限")
 		return
-}
+	}
 	var req contentReq
 	if err := decode(r, &req); err != nil {
 		s.fail(w, http.StatusBadRequest, "请求格式不对")
@@ -249,7 +249,7 @@ func (s *Server) handleContentUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.ContentUpdate(c); err != nil {
 		s.fail(w, http.StatusInternalServerError, "保存失败")
 		return
-}
+	}
 	if c.Type == "wiki" && req.Body != "" {
 		comment := req.Comment
 		if comment == "" {
@@ -315,7 +315,7 @@ func (s *Server) handleReplyCreate(w http.ResponseWriter, r *http.Request) {
 	if err := decode(r, &req); err != nil {
 		s.fail(w, http.StatusBadRequest, "请求格式不对")
 		return
-}
+	}
 	if strings.TrimSpace(req.Body) == "" {
 		s.fail(w, http.StatusBadRequest, "回复不能为空")
 		return
@@ -454,6 +454,12 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 			s.Store.DB.QueryRow(`SELECT count(*) FROM content WHERE type=? AND status='published'`, typ).Scan(&n)
 		}
 		out[typ] = n
+	}
+	// 前端要显示"单文件最大多少"，写死一处容易和配置对不上
+	if s.Cfg.MaxUploadMB > 0 {
+		out["max_upload_mb"] = s.Cfg.MaxUploadMB
+	} else {
+		out["max_upload_mb"] = 2
 	}
 	s.ok(w, map[string]any{"stats": out})
 }

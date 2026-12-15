@@ -67,7 +67,7 @@ func Default() Config {
 		BackupOn:     1,
 		DevGroup:     1,
 		EditorGroup:  2,
-		MaxUploadMB:  32,
+		MaxUploadMB:  2,
 	}
 }
 

@@ -19,6 +19,7 @@ const status = ref('published')
 const busy = ref(false)
 const uploading = ref(false)
 const fileInput = ref(null)
+const maxMB = ref(2)
 const msg = ref('')
 const err = ref('')
 const needLogin = ref(false)
@@ -136,7 +137,14 @@ async function submit() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  // 上限以后端配置为准，前端不写死数字
+  api.stats().then((d) => {
+    const v = d && d.stats && d.stats.max_upload_mb
+    if (v) maxMB.value = v
+  }).catch(() => {})
+  load()
+})
 </script>
 
 <template>
@@ -181,7 +189,7 @@ onMounted(load)
         <textarea id="f-body" v-model="body" class="textarea" :placeholder="tips[type]"></textarea>
         <div class="toolbar" style="margin: 8px 0 0">
           <button class="btn" :disabled="uploading" @click="pickFile">{{ uploading ? '上传中…' : '插入图片 / 附件' }}</button>
-          <span class="row-sub">png jpg gif webp pdf zip txt md，最大 32MB</span>
+          <span class="row-sub">png jpg gif webp pdf zip txt md，最大 {{ maxMB }}MB</span>
         </div>
         <input ref="fileInput" id="f-file" type="file" style="display: none"
                accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.zip,.txt,.md" @change="onFile" />
