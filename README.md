@@ -30,11 +30,37 @@ cp lr-bbs.conf.example lr-bbs.conf   # 按需改
 
 ```bash
 ./bin/lr-bbs admin                        # 命令行交互式后台（见下一节）
+./bin/lr-bbs service install              # 装成 systemd 服务（见「systemd」一节）
 ./bin/lr-bbs migrate                      # 只跑迁移
 ./bin/lr-bbs rebuild                      # 按当前渲染规则重算所有正文 HTML
 ./bin/lr-bbs import discuz   data.jsonl   # 从 Discuz 侧导出的 JSONL 导入
 ./bin/lr-bbs import mediawiki data.jsonl  # 从 MediaWiki 侧导出的 JSONL 导入
 ```
+
+## systemd
+
+程序自己会写 unit，不需要手抄模板——工作目录、二进制路径、库和附件的可写目录都按现场算：
+
+```bash
+cd /opt/lr-bbs                     # 先站到部署目录，unit 里的 WorkingDirectory 就是它
+sudo ./bin/lr-bbs service install  # 写 unit + daemon-reload + enable + start
+sudo ./bin/lr-bbs service status   # systemctl status 的包装
+sudo ./bin/lr-bbs service uninstall
+./bin/lr-bbs service print         # 只看不装，想自己改 unit 时用这个
+```
+
+可选参数：`-dir` 工作目录、`-name` unit 名、`-user` 运行用户、`-watchdog 30` 开看门狗、`-no-start` 只装不起、`-dry-run` 只打印动作。
+
+生成的 unit 是 `Type=notify`，靠进程自己喊一声才算起来：
+
+- 端口真监听成功后才发 `READY=1`（带 `MAINPID`），systemd 不会在端口还没开时就认为服务好了。
+- 收到 `SIGTERM` 先停止收新请求，给在处理的请求最多 20 秒，再关库——关闭前会 `wal_checkpoint(TRUNCATE)`，停下来那一刻库文件是完整的一份，不会留一个 `-wal` 在旁边。
+- 配了 `WatchdogSec` 就按三分之一的周期发 `WATCHDOG=1`，进程卡死但不崩也会被重启。
+- 日志走 journald：`journalctl -u lr-bbs -f`。
+
+unit 里带了 `NoNewPrivileges`、`ProtectSystem=full`、`PrivateTmp`；工作目录之外还可能需要写的目录（库、附件、会话密钥指到别处时）会自动进 `ReadWritePaths`。用 `-user` 指定非 root 用户而站点又要监听 80/443 时，会自动补 `CAP_NET_BIND_SERVICE`。
+
+在终端里手跑 `./bin/lr-bbs serve` 完全一样，只是没人收 `READY`，那几句通知静默丢掉。
 
 ## 配置（lr-bbs.conf）
 
@@ -261,7 +287,7 @@ lr-bbs import mediawiki mediawiki.jsonl
 ## 目录
 
 ```
-cmd/lr-bbs/        入口（serve / admin / migrate / rebuild / import）
+cmd/lr-bbs/        入口（serve / admin / service / migrate / rebuild / import）
 internal/httpapi   路由表、中间件、JSON、各入口 handler
 internal/model     Content / Reply / Revision / User / Group / Category
 internal/store     database/sql、手写 SQL、migration（go:embed）
@@ -269,6 +295,7 @@ internal/auth      PBKDF2 口令、会话、组判定
 internal/render    BBCode / Markdown / wikitext → HTML
 internal/importer  Discuz 与 MediaWiki 的 JSONL 导入
 internal/tui       命令行后台：终端 raw 模式、字符矩阵渲染、六个窗口
+internal/systemd   sd_notify（READY/STOPPING/WATCHDOG）与 unit 生成
 internal/store/migrations  000001 建八表与 FTS5
 tools/             源库导出脚本（discuz_export.py / mediawiki_export.py）
 web/               Vue 3 + Vite；shoot.mjs 手机视口截图，e2e.mjs 端到端用例

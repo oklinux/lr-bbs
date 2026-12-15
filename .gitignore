@@ -5,6 +5,7 @@ shots/
 *.db-wal
 *.db-shm
 ofm.conf
+lr-bbs.conf
 web/node_modules/
 web/dist/
 

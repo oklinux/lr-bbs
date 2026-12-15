@@ -42,7 +42,13 @@ func Open(path string) (*Store, error) {
 	return &Store{DB: db}, nil
 }
 
-func (s *Store) Close() error { return s.DB.Close() }
+// Close 先把 WAL 合并回主库再关连接。
+// 不 checkpoint 就退出的话，磁盘上会留一个 -wal，下次启动重放虽然也能恢复，
+// 但停服务那一刻的库文件不是"完整的一份"，备份和拷贝容易踩坑。
+func (s *Store) Close() error {
+	_, _ = s.DB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return s.DB.Close()
+}
 
 func (s *Store) Migrate() (int, error) {
 	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {

@@ -2,13 +2,21 @@ package httpapi
 
 import (
 	"compress/gzip"
+	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/acme/autocert"
+
+	"lr-bbs/internal/systemd"
 )
 
 // Run 按 tls 配置起服务。三种模式：
@@ -17,22 +25,45 @@ import (
 //   auto  —— 进程内找 Let's Encrypt 签证书，落盘 data/certs，监听 80 上顺便应答 ACME 校验
 //
 // 三种都不需要 nginx：静态文件、压缩、缓存头、跳转全在进程里。
-func (s *Server) Run() error {
+//
+// 端口监听成功之后才调 onReady（systemd 下就是在这里发 READY=1），
+// 然后阻塞到收到 SIGTERM/SIGINT：先停收新请求，给在处理的请求最多 20 秒收尾，
+// 再让调用方关数据库。systemd stop 才不会把 WAL 留在半截上。
+func (s *Server) Run(onReady func()) error {
 	go s.autoPurge()
 	h := s.canonicalHost(gzipMW(s.routes()))
 
+	main := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	var (
+		ln    net.Listener
+		plain *http.Server
+		err   error
+	)
+
 	switch s.Cfg.TLSMode {
 	case "", "off":
+		if ln, err = net.Listen("tcp", s.Cfg.Listen); err != nil {
+			return err
+		}
 		log.Printf("明文监听 %s（tls 未开）", s.Cfg.Listen)
-		return http.ListenAndServe(s.Cfg.Listen, h)
 
 	case "file":
 		if s.Cfg.TLSCert == "" || s.Cfg.TLSKey == "" {
 			return fmt.Errorf("tls=file 需要同时配 tls_cert 和 tls_key")
 		}
-		go s.servePlain(s.Cfg.Listen, s.redirectHandler())
+		cert, cerr := tls.LoadX509KeyPair(s.Cfg.TLSCert, s.Cfg.TLSKey)
+		if cerr != nil {
+			return fmt.Errorf("证书读不出来（%s / %s）: %w", s.Cfg.TLSCert, s.Cfg.TLSKey, cerr)
+		}
+		if ln, err = net.Listen("tcp", s.Cfg.ListenTLS); err != nil {
+			return err
+		}
+		ln = tls.NewListener(ln, &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		})
+		plain = &http.Server{Addr: s.Cfg.Listen, Handler: s.redirectHandler(), ReadHeaderTimeout: 10 * time.Second}
 		log.Printf("HTTPS 监听 %s，明文 %s 只做跳转", s.Cfg.ListenTLS, s.Cfg.Listen)
-		return http.ListenAndServeTLS(s.Cfg.ListenTLS, s.Cfg.TLSCert, s.Cfg.TLSKey, h)
 
 	case "auto":
 		hosts, primary := s.hosts.get()
@@ -46,29 +77,67 @@ func (s *Server) Run() error {
 			HostPolicy: s.hostPolicy,
 			Email:      s.Cfg.TLSEmail,
 		}
+		if ln, err = net.Listen("tcp", s.Cfg.ListenTLS); err != nil {
+			return err
+		}
+		ln = tls.NewListener(ln, m.TLSConfig())
 		// 80 端口同时干两件事：应答 ACME http-01 校验、把普通访问跳到 https
-		go s.servePlain(s.Cfg.Listen, m.HTTPHandler(s.redirectHandler()))
-		log.Printf("HTTPS 监听 %s，证书自动签发（%s），明文 %s 做校验与跳转",
-			s.Cfg.ListenTLS, primary, s.Cfg.Listen)
-		srv := &http.Server{
-			Addr:              s.Cfg.ListenTLS,
-			Handler:           h,
-			TLSConfig:         m.TLSConfig(),
+		plain = &http.Server{
+			Addr:              s.Cfg.Listen,
+			Handler:           m.HTTPHandler(s.redirectHandler()),
 			ReadHeaderTimeout: 10 * time.Second,
 		}
-		return srv.ListenAndServeTLS("", "")
+		log.Printf("HTTPS 监听 %s，证书自动签发（%s），明文 %s 做校验与跳转",
+			s.Cfg.ListenTLS, primary, s.Cfg.Listen)
 
 	default:
 		return fmt.Errorf("tls 只能填 off / file / auto，当前是 %q", s.Cfg.TLSMode)
 	}
-}
 
-func (s *Server) servePlain(addr string, h http.Handler) {
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Printf("明文端口 %s 退出：%v", addr, err)
+	errc := make(chan error, 1)
+	go func() { errc <- main.Serve(ln) }()
+	if plain != nil {
+		go func() {
+			if err := plain.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("明文端口 %s 退出：%v", plain.Addr, err)
+			}
+		}()
+	}
+
+	if onReady != nil {
+		onReady()
+	}
+	log.Printf("%s 已在 %s 上服务", s.Cfg.SiteName, ln.Addr())
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sig)
+
+	select {
+	case err := <-errc:
+		if err == nil || err == http.ErrServerClosed {
+			return nil
+		}
+		return err
+
+	case sg := <-sig:
+		log.Printf("收到 %v，停止收新请求，等在处理的请求结束", sg)
+		systemd.Stopping()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := main.Shutdown(ctx); err != nil {
+			log.Printf("主端口关闭超时：%v", err)
+		}
+		if plain != nil {
+			if err := plain.Shutdown(ctx); err != nil {
+				log.Printf("明文端口关闭超时：%v", err)
+			}
+		}
+		log.Printf("已停止")
+		return nil
 	}
 }
+
 
 // redirectHandler 只处理「没走 TLS」的请求：一律跳到 https。
 // /api/health 放行，否则监控和探活会被 301 带走。

@@ -16,12 +16,14 @@ import (
 	"lr-bbs/internal/mail"
 	"lr-bbs/internal/model"
 	"lr-bbs/internal/store"
+	"lr-bbs/internal/systemd"
 	"lr-bbs/internal/tui"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: lr-bbs <serve|admin|migrate|rebuild|import> [参数]")
+		fmt.Println("用法: lr-bbs <serve|admin|service|migrate|rebuild|import> [参数]")
+		fmt.Println("  service 见 lr-bbs service help（安装/卸载 systemd 服务）")
 		os.Exit(2)
 	}
 	cfg := loadConfig()
@@ -30,6 +32,8 @@ func main() {
 		serve(cfg)
 	case "admin":
 		admin(cfg)
+	case "service":
+		serviceCmd(cfg, os.Args[2:])
 	case "migrate":
 		st, err := store.Open(cfg.DB)
 		if err != nil {
@@ -130,8 +134,14 @@ func serve(cfg config.Config) {
 
 	os.MkdirAll(cfg.Upload, 0o755)
 	srv := httpapi.New(cfg, st, au)
-	log.Printf("%s 已启动，监听 %s，数据库 %s", cfg.SiteName, cfg.Listen, cfg.DB)
-	log.Fatal(srv.Run())
+	// 端口真起来了才报 ready（systemd 的 Type=notify 就等这一句）；
+	// 同一时刻起看门狗心跳，unit 里没配 WatchdogSec 时它自己就是空转。
+	if err := srv.Run(func() {
+		systemd.Ready()
+		systemd.Watchdog()
+	}); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func loadOrCreateKey(path string) ([]byte, error) {
