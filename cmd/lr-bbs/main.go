@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"lr-bbs/internal/auth"
@@ -78,29 +77,16 @@ func main() {
 	}
 }
 
-// loadConfig 读配置，顺带兼容改名前的老部署：
-// 有 lr-bbs.conf 就用它；只有 ofm.conf 就接着用旧的；数据库文件名同理。
-// 两条都是在终端上说一句，不静默——不然运维会以为配置没被读到。
+// loadConfig 只读当前目录的 lr-bbs.conf。
+// 文件不存在时不算错（首次部署可以先跑起来再写配置），但要在终端上讲一句，
+// 不然有人会对着 8087 端口发愣，以为自己的配置没生效。
 func loadConfig() config.Config {
-	path := "lr-bbs.conf"
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if _, err := os.Stat("ofm.conf"); err == nil {
-			path = "ofm.conf"
-			fmt.Fprintln(os.Stderr, "提示：没找到 lr-bbs.conf，沿用旧的 ofm.conf")
-		}
+	if _, err := os.Stat("lr-bbs.conf"); os.IsNotExist(err) {
+		fmt.Fprintln(os.Stderr, "提示：当前目录没有 lr-bbs.conf，用内置默认值（listen 0.0.0.0:8087，库 data/lr-bbs.db）")
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.Load("lr-bbs.conf")
 	if err != nil {
 		log.Fatalf("读取配置失败: %v", err)
-	}
-	// 新默认库名 lr-bbs.db；老部署只有 ofm.db，就直接接着用，别让它建个空库出来
-	if _, err := os.Stat(cfg.DB); os.IsNotExist(err) {
-		if old := strings.Replace(cfg.DB, "lr-bbs.db", "ofm.db", 1); old != cfg.DB {
-			if _, err := os.Stat(old); err == nil {
-				fmt.Fprintln(os.Stderr, "提示：沿用旧数据库 "+old)
-				cfg.DB = old
-			}
-		}
 	}
 	return cfg
 }

@@ -172,10 +172,6 @@ func applyEnv(c *Config) {
 	}
 	for env, key := range m {
 		v := os.Getenv(env)
-		if v == "" && strings.HasPrefix(env, "LRBBS_") {
-			// 改名前的 OFM_ 前缀继续认，老脚本不用改
-			v = os.Getenv("OFM_" + strings.TrimPrefix(env, "LRBBS_"))
-		}
 		if v == "" {
 			continue
 		}

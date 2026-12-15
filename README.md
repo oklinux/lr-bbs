@@ -15,8 +15,6 @@ cd web && npm install && npm run build
 
 前端产物在 `web/dist`，由 Go 服务直接托管；同端口同源，`/api/*` 走 JSON，其余路径回退到 `index.html`。
 
-改名前的旧部署可以直接换二进制：程序会自己找 `ofm.conf`、`data/ofm.db` 接着用，并在启动时说一句用了旧文件。
-
 ## 运行
 
 ```bash
