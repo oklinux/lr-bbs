@@ -137,7 +137,7 @@ unit 里带了 `NoNewPrivileges`、`ProtectSystem=full`、`PrivateTmp`；工作�
 | `base_url` | 生成 RSS 用的外部地址，留空则按请求 Host 推 |
 | `session_key` | 会话签名密钥文件，不存在时自动生成 32 字节 |
 | `dev_group` / `editor_group` | 开发者组 / 编辑组的组 ID，不写死在代码里 |
-| `max_upload_mb` | 单文件上限，默认 32 |
+| `max_upload_mb` | 单文件上限（MB），默认 2 |
 | `domain` | 站点域名。配了以后绝对链接自动用它，TLS 开着时非规范域名 301 过来 |
 | `tls` | `off` / `file` / `auto`，默认 `off` |
 | `listen_tls` | HTTPS 监听地址，默认 `0.0.0.0:443` |
@@ -295,7 +295,7 @@ lr-bbs admin
 
 ## 正文格式
 
-发文页正文框下面有「插入图片 / 附件」：选完立即上传，并按当前入口自动插入对应标记（论坛 `[img]`、博客 `![名](url)`、Wiki `[[File:文件名|说明]]`），不用手工复制链接。允许 png jpg gif webp pdf zip txt md，单文件上限 `max_upload_mb`（默认 32MB），落在 `upload` 目录。
+发文页正文框下面有「插入图片 / 附件」：选完立即上传，并按当前入口自动插入对应标记（论坛 `[img]`、博客 `![名](url)`、Wiki `[[File:文件名|说明]]`），不用手工复制链接。允许 png jpg gif webp pdf zip txt md，单文件上限 `max_upload_mb`（默认 2MB，超了返回 400「文件过大」），落在 `upload` 目录。
 
 | 类型 | format | 语法 |
 |---|---|---|
