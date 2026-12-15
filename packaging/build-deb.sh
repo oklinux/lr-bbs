@@ -33,7 +33,7 @@ Maintainer: oklinux <oklinux@users.noreply.github.com>
 Installed-Size: $(du -sk "$ROOT" | cut -f1)
 Section: web
 Priority: optional
-Depends: adduser, xz-utils
+Depends: adduser, gzip
 Homepage: https://github.com/oklinux/lr-bbs
 Description: 论坛 / 博客 / Wiki 三合一站点
  Go 单二进制，SQLite 单文件库，前端 Vue 3 静态产物，
@@ -49,7 +49,11 @@ getent passwd lr-bbs >/dev/null || adduser --system --ingroup lr-bbs \
 # 家目录指到附件所在位置，老安装也一并纠正
 usermod -d /home/lr-bbs lr-bbs 2>/dev/null || true
 mkdir -p /home/lr-bbs/data /var/backups/lr-bbs
-chown -R lr-bbs:lr-bbs /var/lib/lr-bbs /home/lr-bbs /var/backups/lr-bbs
+# 备份包可能被 chattr +i 钉着，immutable 文件连 chown 都会被拒。
+# 这里只保证目录归服务账号，包本身不去动它——它本来就是 lr-bbs 的。
+chown lr-bbs:lr-bbs /var/lib/lr-bbs /home/lr-bbs /var/backups/lr-bbs 2>/dev/null || true
+chown -Rf lr-bbs:lr-bbs /var/lib/lr-bbs 2>/dev/null || true
+chown -Rf lr-bbs:lr-bbs /home/lr-bbs/data 2>/dev/null || true
 chmod 750 /var/lib/lr-bbs /home/lr-bbs /home/lr-bbs/data /var/backups/lr-bbs
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true

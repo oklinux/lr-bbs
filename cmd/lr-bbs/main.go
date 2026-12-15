@@ -29,7 +29,7 @@ func usage() {
 	fmt.Println("  serve              启动站点（systemd 下由单元启动，前台运行）")
 	fmt.Println("  admin              命令行交互式后台（nano/tmux 风格）")
 	fmt.Println("  service install|uninstall|print|status   管理 systemd 单元")
-	fmt.Println("  backup weekly|monthly|status             手工备份与查看状态")
+	fmt.Println("  backup weekly|status                     手工备份与查看状态")
 	fmt.Println("  migrate            执行数据库迁移（幂等）")
 	fmt.Println("  rebuild            按当前渲染规则重算正文 HTML 与检索索引")
 	fmt.Println("  reindex            只重灌检索索引（批量导入之后跑一次）")

@@ -11,26 +11,22 @@ import (
 	"lr-bbs/internal/store"
 )
 
-// backupCmd 处理 `lr-bbs backup [weekly|monthly|status]`。
+// backupCmd 处理 `lr-bbs backup [weekly|status]`。
 // 不带参数默认做一份周备份；status 只看看目录里那两个包是什么时候的。
 func backupCmd(cfg config.Config, confPath string, args []string) {
 	dir := backupDir(cfg)
 
 	if len(args) > 0 && args[0] == "status" {
 		fmt.Printf("备份目录：%s\n", dir)
-		for _, kind := range []string{backup.KindWeekly, backup.KindMonthly} {
-			p := filepath.Join(dir, backup.FileName(kind))
-			fi, err := os.Stat(p)
-			if err != nil {
-				fmt.Printf("  %-8s 还没有\n", kind)
-				continue
-			}
+		p := filepath.Join(dir, backup.FileName(backup.KindWeekly))
+		if fi, err := os.Stat(p); err != nil {
+			fmt.Printf("  %-8s 还没有\n", backup.KindWeekly)
+		} else {
 			next := "已到期"
-			if !backup.Due(kind, dir, time.Now()) {
+			if !backup.Due(dir, time.Now()) {
 				next = "未到期（按需覆盖）"
 			}
-			fmt.Printf("  %-8s %s  %s  %s\n", kind, p, fi.ModTime().Format("2006-01-02 15:04"), next)
-			_ = fi
+			fmt.Printf("  %-8s %s  %s  %s\n", backup.KindWeekly, p, fi.ModTime().Format("2006-01-02 15:04"), next)
 		}
 		return
 	}
@@ -39,8 +35,8 @@ func backupCmd(cfg config.Config, confPath string, args []string) {
 	if len(args) > 0 {
 		kind = args[0]
 	}
-	if kind != backup.KindWeekly && kind != backup.KindMonthly {
-		fmt.Fprintln(os.Stderr, "用法: lr-bbs backup [weekly|monthly|status]")
+	if kind != backup.KindWeekly {
+		fmt.Fprintln(os.Stderr, "用法: lr-bbs backup [weekly|status]")
 		os.Exit(2)
 	}
 
