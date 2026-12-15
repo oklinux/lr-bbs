@@ -13,8 +13,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"ofm/internal/model"
-	"ofm/internal/render"
+	"lr-bbs/internal/model"
+	"lr-bbs/internal/render"
 )
 
 //go:embed all:migrations

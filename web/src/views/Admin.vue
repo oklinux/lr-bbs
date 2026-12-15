@@ -329,7 +329,7 @@ function switchTab(t) {
           <button class="btn primary" @click="sendTest">发测试信</button>
         </div>
         <p class="row-sub" style="margin: 10px 0 0">
-          配置写在 ofm.conf 的 mail_* 与 require_activation，改完重启生效；这里只做体检和试发。
+          配置写在 lr-bbs.conf 的 mail_* 与 require_activation，改完重启生效；这里只做体检和试发。
         </p>
       </div>
 

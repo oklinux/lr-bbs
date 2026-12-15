@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"ofm/internal/model"
+	"lr-bbs/internal/model"
 )
 
 type loginReq struct {

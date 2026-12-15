@@ -7,7 +7,7 @@ import (
 
 // 域名窗口。规则和网页后台一致：第一条自动主域名、主域名只有一个、
 // 删主域名时第二条顶上来。这里改的是库，服务端有缓存，
-// 所以改完要提示一句「重启 ofm 生效」——那是 web 进程里的内存缓存，不是库。
+// 所以改完要提示一句「重启 lr-bbs 生效」——那是 web 进程里的内存缓存，不是库。
 type domainPane struct {
 	rows []domainRow
 	sel  int
@@ -187,7 +187,7 @@ func (p *domainPane) draw(a *App, s *screen, x, y, w, h int) {
 	}
 	// 底部两条提醒：缓存和证书都跟域名有关，容易踩
 	if h > 5 {
-		foot := "改完重启 ofm 生效；tls=auto 只给这里登记过的域名签证书"
+		foot := "改完重启 lr-bbs 生效；tls=auto 只给这里登记过的域名签证书"
 		s.put(x+2, y+h-1, truncate(foot, w-4), stDim)
 	}
 }

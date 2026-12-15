@@ -38,7 +38,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Listen:       "0.0.0.0:8087",
-		DB:           "data/ofm.db",
+		DB:           "data/lr-bbs.db",
 		Static:       "web/dist",
 		Upload:       "data/uploads",
 		SiteName:     "Linux人社区",
@@ -146,32 +146,36 @@ func Load(path string) (Config, error) {
 
 func applyEnv(c *Config) {
 	m := map[string]string{
-		"OFM_LISTEN":             "listen",
-		"OFM_DB":                 "db",
-		"OFM_STATIC":             "static",
-		"OFM_UPLOAD":             "upload",
-		"OFM_SITE_NAME":          "site_name",
-		"OFM_BASE_URL":           "base_url",
-		"OFM_DOMAIN":             "domain",
-		"OFM_LISTEN_TLS":         "listen_tls",
-		"OFM_TLS":                "tls",
-		"OFM_TLS_CERT":           "tls_cert",
-		"OFM_TLS_KEY":            "tls_key",
-		"OFM_TLS_EMAIL":          "tls_email",
-		"OFM_MAIL_MODE":          "mail_mode",
-		"OFM_MAIL_HOST":          "mail_host",
-		"OFM_MAIL_PORT":          "mail_port",
-		"OFM_MAIL_USER":          "mail_user",
-		"OFM_MAIL_PASS":          "mail_pass",
-		"OFM_MAIL_FROM":          "mail_from",
-		"OFM_MAIL_SECURITY":      "mail_security",
-		"OFM_REQUIRE_ACTIVATION": "require_activation",
-		"OFM_SESSION_KEY":        "session_key",
-		"OFM_DEV_GROUP":          "dev_group",
-		"OFM_EDITOR_GROUP":       "editor_group",
+		"LRBBS_LISTEN":             "listen",
+		"LRBBS_DB":                 "db",
+		"LRBBS_STATIC":             "static",
+		"LRBBS_UPLOAD":             "upload",
+		"LRBBS_SITE_NAME":          "site_name",
+		"LRBBS_BASE_URL":           "base_url",
+		"LRBBS_DOMAIN":             "domain",
+		"LRBBS_LISTEN_TLS":         "listen_tls",
+		"LRBBS_TLS":                "tls",
+		"LRBBS_TLS_CERT":           "tls_cert",
+		"LRBBS_TLS_KEY":            "tls_key",
+		"LRBBS_TLS_EMAIL":          "tls_email",
+		"LRBBS_MAIL_MODE":          "mail_mode",
+		"LRBBS_MAIL_HOST":          "mail_host",
+		"LRBBS_MAIL_PORT":          "mail_port",
+		"LRBBS_MAIL_USER":          "mail_user",
+		"LRBBS_MAIL_PASS":          "mail_pass",
+		"LRBBS_MAIL_FROM":          "mail_from",
+		"LRBBS_MAIL_SECURITY":      "mail_security",
+		"LRBBS_REQUIRE_ACTIVATION": "require_activation",
+		"LRBBS_SESSION_KEY":        "session_key",
+		"LRBBS_DEV_GROUP":          "dev_group",
+		"LRBBS_EDITOR_GROUP":       "editor_group",
 	}
 	for env, key := range m {
 		v := os.Getenv(env)
+		if v == "" && strings.HasPrefix(env, "LRBBS_") {
+			// 改名前的 OFM_ 前缀继续认，老脚本不用改
+			v = os.Getenv("OFM_" + strings.TrimPrefix(env, "LRBBS_"))
+		}
 		if v == "" {
 			continue
 		}

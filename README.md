@@ -1,4 +1,4 @@
-# Linux人社区（ofm）—— 论坛 / 博客 / Wiki 三合一
+# Linux人社区（lr-bbs）—— 论坛 / 博客 / Wiki 三合一
 
 一个 Go 单二进制服务（HTTP + JSON API）、一个 Vue 3 单页前端、一个 SQLite 数据文件。
 三种内容共用一套模型与权限：`Content`（forum/blog/wiki 用 `type` 区分）、`Reply`（只有论坛楼层用）、`Revision`（只有 Wiki 版本用）。
@@ -7,7 +7,7 @@
 
 ```bash
 # 后端（需要 Go 1.22+）
-go build -o bin/ofm ./cmd/ofm
+go build -o bin/lr-bbs ./cmd/lr-bbs
 
 # 前端（需要 Node 18+）
 cd web && npm install && npm run build
@@ -15,11 +15,13 @@ cd web && npm install && npm run build
 
 前端产物在 `web/dist`，由 Go 服务直接托管；同端口同源，`/api/*` 走 JSON，其余路径回退到 `index.html`。
 
+改名前的旧部署可以直接换二进制：程序会自己找 `ofm.conf`、`data/ofm.db` 接着用，并在启动时说一句用了旧文件。
+
 ## 运行
 
 ```bash
-cp ofm.conf.example ofm.conf   # 按需改
-./bin/ofm serve
+cp lr-bbs.conf.example lr-bbs.conf   # 按需改
+./bin/lr-bbs serve
 ```
 
 默认监听 `0.0.0.0:8087`，手机和电脑用同一个地址打开即可（页面按移动优先布局，底部固定导航）。
@@ -27,19 +29,19 @@ cp ofm.conf.example ofm.conf   # 按需改
 其他子命令：
 
 ```bash
-./bin/ofm admin                        # 命令行交互式后台（见下一节）
-./bin/ofm migrate                      # 只跑迁移
-./bin/ofm rebuild                      # 按当前渲染规则重算所有正文 HTML
-./bin/ofm import discuz   data.jsonl   # 从 Discuz 侧导出的 JSONL 导入
-./bin/ofm import mediawiki data.jsonl  # 从 MediaWiki 侧导出的 JSONL 导入
+./bin/lr-bbs admin                        # 命令行交互式后台（见下一节）
+./bin/lr-bbs migrate                      # 只跑迁移
+./bin/lr-bbs rebuild                      # 按当前渲染规则重算所有正文 HTML
+./bin/lr-bbs import discuz   data.jsonl   # 从 Discuz 侧导出的 JSONL 导入
+./bin/lr-bbs import mediawiki data.jsonl  # 从 MediaWiki 侧导出的 JSONL 导入
 ```
 
-## 配置（ofm.conf）
+## 配置（lr-bbs.conf）
 
 | 键 | 说明 |
 |---|---|
 | `listen` | 监听地址，默认 `0.0.0.0:8087` |
-| `db` | SQLite 文件路径，默认 `data/ofm.db` |
+| `db` | SQLite 文件路径，默认 `data/lr-bbs.db` |
 | `static` | 前端产物目录，默认 `web/dist` |
 | `upload` | 附件目录，默认 `data/uploads` |
 | `site_name` | 站名 |
@@ -53,7 +55,7 @@ cp ofm.conf.example ofm.conf   # 按需改
 | `tls_cert` / `tls_key` | `file` 模式的证书与私钥路径 |
 | `tls_email` | `auto` 模式的联系邮箱 |
 
-同名环境变量 `OFM_*` 可覆盖配置。
+同名环境变量 `LRBBS_*` 可覆盖配置。
 
 ## 域名与 HTTPS（不需要 nginx）
 
@@ -105,7 +107,7 @@ nginx 常干的另外三件事也一并接管了：
 - 忘记密码对「邮箱存不存在」返回同一句话，不泄露谁注册过；改密码成功后该账号所有会话失效
 - 已有账号、导入进来的账号自动算已验证，不受这个开关影响——否则一开就把自己和导入的用户全锁在门外
 
-后台「邮件」tab 能看当前配置、未验证人数、最近 50 封发送记录（成功/失败与错误原因），还能就地发一封测试信。配置本身在 `ofm.conf`，改完重启生效。
+后台「邮件」tab 能看当前配置、未验证人数、最近 50 封发送记录（成功/失败与错误原因），还能就地发一封测试信。配置本身在 `lr-bbs.conf`，改完重启生效。
 
 ## 权限（按用户组，不按 uid）
 
@@ -114,7 +116,7 @@ nginx 常干的另外三件事也一并接管了：
 - `member` 组：论坛发帖回帖
 - `guest` 组：只读
 
-两组不交叉：开发者组不自动拿到博客权限，编辑组不能改 Wiki。首次启动会建三个演示账号（`admin` / `editor` / `member`，密码见 `cmd/ofm/main.go` 的 `bootstrapAccounts`），上线前请改掉。
+两组不交叉：开发者组不自动拿到博客权限，编辑组不能改 Wiki。首次启动会建三个演示账号（`admin` / `editor` / `member`，密码见 `cmd/lr-bbs/main.go` 的 `bootstrapAccounts`），上线前请改掉。
 
 ## API
 
@@ -166,17 +168,17 @@ nginx 常干的另外三件事也一并接管了：
 
 服务端每个 `/api/admin/*` 都走 `requireStaff`，判定是 `groups.is_staff`，不写死 uid。两条保护写死在接口里：不能封停自己（否则当场把自己锁在外面），不能把自己降出管理员组。
 
-## 命令行后台（`ofm admin`）
+## 命令行后台（`lr-bbs admin`）
 
 服务器上没有浏览器、或者只想 ssh 上去改点东西时用这个：
 
 ```sh
-ofm admin
+lr-bbs admin
 ```
 
 直接在终端里跑，必须是真的 TTY（管道、`docker run` 不带 `-t`、systemd 里跑都不行，会明确报错退出）。启动后先用 staff 账号登录，口令不回显；登录成功后进主界面。
 
-**它直接连数据库**，不经过 HTTP，所以 web 进程挂了一样能管理。SQLite 是 WAL 模式，两边同时读写没问题（写会排队，`busy_timeout` 5 秒）。唯一要注意的是域名：web 进程里有域名缓存，在命令行改完要重启 `ofm` 服务才生效，界面上也写了这一句。
+**它直接连数据库**，不经过 HTTP，所以 web 进程挂了一样能管理。SQLite 是 WAL 模式，两边同时读写没问题（写会排队，`busy_timeout` 5 秒）。唯一要注意的是域名：web 进程里有域名缓存，在命令行改完要重启 `lr-bbs` 服务才生效，界面上也写了这一句。
 
 界面参考了两个东西：
 
@@ -199,7 +201,7 @@ ofm admin
 - 危险操作（彻底删除、封停、删版块、删域名）一律二次确认，按 `y` 才算数
 - 封停会顺手删掉该用户的会话；`b` 在已封停的人身上是解封
 - 「不能封停自己」「不能把自己降出管理员组」两条保护在命令行里同样生效
-- 空库第一次跑 `ofm admin` 会自动建表并建好种子账号，不会卡在「没有账号可登录」
+- 空库第一次跑 `lr-bbs admin` 会自动建表并建好种子账号，不会卡在「没有账号可登录」
 - 全程 raw 模式，退出、按 `^X`、`kill`、收到 `SIGTERM` 都会还原终端（备用屏、光标、termios 三样）；只有 `kill -9` 救不回来，那种情况执行一次 `reset` 即可
 
 ## 正文格式
@@ -210,11 +212,11 @@ ofm admin
 | blog | `md` | CommonMark（goldmark，禁裸 HTML） |
 | wiki | `wikitext` | `== 标题 ==`、`'''粗体'''`、`''斜体''`、`[[页面\|显示]]`、`* 列表` |
 
-渲染在写入时落库成 `body_html`，改转换器后跑 `ofm rebuild` 重算。
+渲染在写入时落库成 `body_html`，改转换器后跑 `lr-bbs rebuild` 重算。
 
 ## 导入格式
 
-导入器不直连 MySQL：在源库侧把数据导成 JSONL（每行一个对象），`ofm import` 只做字段映射与分批提交（每 500 行一个事务）。
+导入器不直连 MySQL：在源库侧把数据导成 JSONL（每行一个对象），`lr-bbs import` 只做字段映射与分批提交（每 500 行一个事务）。
 
 Discuz 侧 `kind`：`user` / `forum` / `topic` / `reply` / `article`；MediaWiki 侧：`page` / `revision`。
 每条记录都带 `site`（源库名）和 `id`（源站主键），导入时落成 `source` 列，形如 `discuz:107`。重复导入就按 `source` 判重，可以反复跑；同一份 JSONL 跑十遍结果不变。
@@ -232,11 +234,11 @@ Discuz 侧 `kind`：`user` / `forum` / `topic` / `reply` / `article`；MediaWiki
 ```bash
 # Discuz：用户在 / 版块 / 主题首帖 / 门户文章
 DZ_DB=discuz python3 tools/discuz_export.py
-ofm import discuz discuz.jsonl
+lr-bbs import discuz discuz.jsonl
 
 # MediaWiki：页面当前版本 + 历史版本
 MW_DB=wiki python3 tools/mediawiki_export.py
-ofm import mediawiki mediawiki.jsonl
+lr-bbs import mediawiki mediawiki.jsonl
 ```
 
 用环境变量调参，不设位置参数：
@@ -259,17 +261,17 @@ ofm import mediawiki mediawiki.jsonl
 ## 目录
 
 ```
-cmd/ofm/          入口（serve / admin / migrate / rebuild / import）
-internal/httpapi  路由表、中间件、JSON、各入口 handler
-internal/model    Content / Reply / Revision / User / Group / Category
-internal/store    database/sql、手写 SQL、migration（go:embed）
-internal/auth     PBKDF2 口令、会话、组判定
-internal/render   BBCode / Markdown / wikitext → HTML
-internal/importer Discuz 与 MediaWiki 的 JSONL 导入
-internal/tui      命令行后台：终端 raw 模式、字符矩阵渲染、六个窗口
+cmd/lr-bbs/        入口（serve / admin / migrate / rebuild / import）
+internal/httpapi   路由表、中间件、JSON、各入口 handler
+internal/model     Content / Reply / Revision / User / Group / Category
+internal/store     database/sql、手写 SQL、migration（go:embed）
+internal/auth      PBKDF2 口令、会话、组判定
+internal/render    BBCode / Markdown / wikitext → HTML
+internal/importer  Discuz 与 MediaWiki 的 JSONL 导入
+internal/tui       命令行后台：终端 raw 模式、字符矩阵渲染、六个窗口
 internal/store/migrations  000001 建八表与 FTS5
-tools/            源库导出脚本（discuz_export.py / mediawiki_export.py）
-web/              Vue 3 + Vite；shoot.mjs 手机视口截图，e2e.mjs 端到端用例
+tools/             源库导出脚本（discuz_export.py / mediawiki_export.py）
+web/               Vue 3 + Vite；shoot.mjs 手机视口截图，e2e.mjs 端到端用例
 ```
 
 ## 已知边界

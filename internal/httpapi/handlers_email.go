@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/auth"
-	"ofm/internal/mail"
+	"lr-bbs/internal/auth"
+	"lr-bbs/internal/mail"
 )
 
 const (

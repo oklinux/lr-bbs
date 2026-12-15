@@ -37,7 +37,7 @@ func (s *Server) Run() error {
 	case "auto":
 		hosts, primary := s.hosts.get()
 		if len(hosts) == 0 {
-			return fmt.Errorf("tls=auto 需要先在后台登记域名（或配 ofm.conf 的 domain）")
+			return fmt.Errorf("tls=auto 需要先在后台登记域名（或配 lr-bbs.conf 的 domain）")
 		}
 		m := &autocert.Manager{
 			Prompt:     autocert.AcceptTOS,

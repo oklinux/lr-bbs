@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/auth"
-	"ofm/internal/config"
-	"ofm/internal/mail"
-	"ofm/internal/model"
-	"ofm/internal/store"
+	"lr-bbs/internal/auth"
+	"lr-bbs/internal/config"
+	"lr-bbs/internal/mail"
+	"lr-bbs/internal/model"
+	"lr-bbs/internal/store"
 )
 
 type Server struct {
@@ -29,9 +29,9 @@ type Server struct {
 }
 
 const (
-	sidCookie   = "ofm_sid"
-	csrfCookie  = "ofm_csrf"
-	sessionName = "ofm_sid"
+	sidCookie   = "lr_bbs_sid"
+	csrfCookie  = "lr_bbs_csrf"
+	sessionName = "lr_bbs_sid"
 )
 
 func New(cfg config.Config, st *store.Store, au *auth.Service) *Server {

@@ -40,7 +40,7 @@ func normHost(h string) string {
 	return strings.TrimSuffix(h, ".")
 }
 
-// loadHosts 从 domains 表读一遍。表空时退回 ofm.conf 的 domain，两边都空就不做域名校验。
+// loadHosts 从 domains 表读一遍。表空时退回 lr-bbs.conf 的 domain，两边都空就不做域名校验。
 func (s *Server) loadHosts() {
 	rows, err := s.Store.DB.Query(`SELECT host, is_primary FROM domains ORDER BY is_primary DESC, id`)
 	if err != nil {

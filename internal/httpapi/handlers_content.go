@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/model"
-	"ofm/internal/render"
+	"lr-bbs/internal/model"
+	"lr-bbs/internal/render"
 )
 
 func queryInt(r *http.Request, key string, def int) int {

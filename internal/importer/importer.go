@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/auth"
-	"ofm/internal/render"
-	"ofm/internal/store"
+	"lr-bbs/internal/auth"
+	"lr-bbs/internal/render"
+	"lr-bbs/internal/store"
 )
 
 type Result struct {

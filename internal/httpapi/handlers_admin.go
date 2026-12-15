@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/model"
-	"ofm/internal/render"
+	"lr-bbs/internal/model"
+	"lr-bbs/internal/render"
 )
 
 // 后台接口统一要求 staff 组。判定走 groups.is_staff，不写死 uid。

@@ -4,11 +4,11 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/auth"
-	"ofm/internal/config"
-	"ofm/internal/mail"
-	"ofm/internal/model"
-	"ofm/internal/store"
+	"lr-bbs/internal/auth"
+	"lr-bbs/internal/config"
+	"lr-bbs/internal/mail"
+	"lr-bbs/internal/model"
+	"lr-bbs/internal/store"
 )
 
 // App 是交互式后台的根。
@@ -171,7 +171,7 @@ func (a *App) draw() {
 
 func (a *App) drawHeader(s *screen, w int) {
 	s.fill(0, 0, w, 1, ' ', stAccent)
-	left := " ofm 后台 · " + a.Cfg.SiteName
+	left := " lr-bbs 后台 · " + a.Cfg.SiteName
 	s.put(1, 0, left, stAccent|stBold)
 	right := time.Now().Format("15:04:05")
 	if a.me != nil {
@@ -496,7 +496,7 @@ func (a *App) openHelp() {
 
 ## 说明
   危险操作一律二次确认，看到 y 才算数。
-  改完域名要重启 ofm，web 进程才认新域名。`}
+  改完域名要重启 lr-bbs，web 进程才认新域名。`}
 }
 
 // ---- 登录 ----

@@ -6,27 +6,25 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
-	"ofm/internal/auth"
-	"ofm/internal/config"
-	"ofm/internal/httpapi"
-	"ofm/internal/importer"
-	"ofm/internal/mail"
-	"ofm/internal/model"
-	"ofm/internal/store"
-	"ofm/internal/tui"
+	"lr-bbs/internal/auth"
+	"lr-bbs/internal/config"
+	"lr-bbs/internal/httpapi"
+	"lr-bbs/internal/importer"
+	"lr-bbs/internal/mail"
+	"lr-bbs/internal/model"
+	"lr-bbs/internal/store"
+	"lr-bbs/internal/tui"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("用法: ofm <serve|admin|migrate|rebuild|import> [参数]")
+		fmt.Println("用法: lr-bbs <serve|admin|migrate|rebuild|import> [参数]")
 		os.Exit(2)
 	}
-	cfg, err := config.Load("ofm.conf")
-	if err != nil {
-		log.Fatalf("读取配置失败: %v", err)
-	}
+	cfg := loadConfig()
 	switch os.Args[1] {
 	case "serve":
 		serve(cfg)
@@ -55,7 +53,7 @@ func main() {
 		fmt.Printf("重新渲染 %d 条正文\n", n)
 	case "import":
 		if len(os.Args) < 4 {
-			fmt.Println("用法: ofm import <discuz|mediawiki> <file.jsonl>")
+			fmt.Println("用法: lr-bbs import <discuz|mediawiki> <file.jsonl>")
 			os.Exit(2)
 		}
 		st, err := store.Open(cfg.DB)
@@ -74,6 +72,33 @@ func main() {
 		fmt.Println("未知子命令:", os.Args[1])
 		os.Exit(2)
 	}
+}
+
+// loadConfig 读配置，顺带兼容改名前的老部署：
+// 有 lr-bbs.conf 就用它；只有 ofm.conf 就接着用旧的；数据库文件名同理。
+// 两条都是在终端上说一句，不静默——不然运维会以为配置没被读到。
+func loadConfig() config.Config {
+	path := "lr-bbs.conf"
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if _, err := os.Stat("ofm.conf"); err == nil {
+			path = "ofm.conf"
+			fmt.Fprintln(os.Stderr, "提示：没找到 lr-bbs.conf，沿用旧的 ofm.conf")
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		log.Fatalf("读取配置失败: %v", err)
+	}
+	// 新默认库名 lr-bbs.db；老部署只有 ofm.db，就直接接着用，别让它建个空库出来
+	if _, err := os.Stat(cfg.DB); os.IsNotExist(err) {
+		if old := strings.Replace(cfg.DB, "lr-bbs.db", "ofm.db", 1); old != cfg.DB {
+			if _, err := os.Stat(old); err == nil {
+				fmt.Fprintln(os.Stderr, "提示：沿用旧数据库 "+old)
+				cfg.DB = old
+			}
+		}
+	}
+	return cfg
 }
 
 func serve(cfg config.Config) {
@@ -170,7 +195,7 @@ func bootstrapDemo(st *store.Store) error {
 		return err
 	}
 	f2 := &model.Content{Type: "forum", Title: "Go 版论坛上线了，手机也能刷", CategoryID: tech, AuthorID: adminID,
-		Body: "后端是 Go 单二进制，前端 Vue，数据库一个 SQLite 文件。\n\n手机浏览器直接打开首页就行，底部有导航栏。\n\n[code]go build ./cmd/ofm[/code]"}
+		Body: "后端是 Go 单二进制，前端 Vue，数据库一个 SQLite 文件。\n\n手机浏览器直接打开首页就行，底部有导航栏。\n\n[code]go build ./cmd/lr-bbs[/code]"}
 	if err := st.ContentCreate(f2); err != nil {
 		return err
 	}
@@ -194,7 +219,7 @@ func bootstrapDemo(st *store.Store) error {
 	}
 
 	w1 := &model.Content{Type: "wiki", Title: "首页", Slug: "home", CategoryID: docs, AuthorID: adminID,
-		Body: "= 项目文档 =\n\n这里是 Wiki 首页。\n\n== 快速开始 ==\n\n* 装 Go 1.22 以上\n* go build ./cmd/ofm\n* ./ofm serve\n\n链接写法：[[部署说明|部署]]"}
+		Body: "= 项目文档 =\n\n这里是 Wiki 首页。\n\n== 快速开始 ==\n\n* 装 Go 1.22 以上\n* go build ./cmd/lr-bbs\n* ./lr-bbs serve\n\n链接写法：[[部署说明|部署]]"}
 	if err := st.ContentCreate(w1); err != nil {
 		return err
 	}

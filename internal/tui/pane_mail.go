@@ -4,11 +4,11 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/mail"
+	"lr-bbs/internal/mail"
 )
 
 // 邮件窗口：上半是配置体检，下半是发送记录。
-// 真正的开关在 ofm.conf 里，这里只负责看和试发——和网页后台一致。
+// 真正的开关在 lr-bbs.conf 里，这里只负责看和试发——和网页后台一致。
 type mailPane struct {
 	cfg    mail.Config
 	ready  bool
@@ -59,7 +59,7 @@ func (p *mailPane) key(a *App, k keyEvent) bool {
 
 func (p *mailPane) test(a *App) {
 	if p.cfg.Mode == "" || p.cfg.Mode == "off" {
-		a.flash("mail_mode=off，先改 ofm.conf 再重启", stWarn)
+		a.flash("mail_mode=off，先改 lr-bbs.conf 再重启", stWarn)
 		return
 	}
 	a.prompt("发测试信", "收件地址", "", false, func(v string) string {
@@ -91,7 +91,7 @@ func (p *mailPane) draw(a *App, s *screen, x, y, w, h int) {
 	if h < 16 {
 		cfgH = 6
 	}
-	s.box(x, y, w, cfgH, "发信配置（ofm.conf）", stDim)
+	s.box(x, y, w, cfgH, "发信配置（lr-bbs.conf）", stDim)
 	line := y + 1
 	put := func(k, v string, st style) {
 		if line >= y+cfgH-1 {

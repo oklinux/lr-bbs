@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/model"
+	"lr-bbs/internal/model"
 )
 
 const iter = 120000

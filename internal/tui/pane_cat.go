@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"ofm/internal/render"
+	"lr-bbs/internal/render"
 )
 
 // 版块窗口：一屏看全，靠类型分组显示。新建时先选类型。
